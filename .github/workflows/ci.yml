@@ -27,6 +27,56 @@ jobs:
           apps: scalafmt:3.11.5   # pin to the `version` in .scalafmt.conf
       - run: scalafmt --check
 
+  check-snippets:
+
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || github.event.action != 'labeled' # run for 'opened', 'reopened' and 'synchronize'
+
+    name: Check Scala CLI snippets from documentation
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # version comes from git tags (sbt-git/dynver)
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/coursier/v1
+            ~/.cache/scalacli
+            ~/.sbt
+            ~/.ivy2/cache
+          key: snippets-coursier-${{ runner.os }}-${{ hashFiles('docs/docs/*.md', 'docs/Justfile', 'scripts/test-snippets.scala') }}
+          restore-keys: |
+            snippets-coursier-${{ runner.os }}-
+      - uses: extractions/setup-just@v4
+      - uses: coursier/setup-action@v3.1.1
+        with:
+          jvm: 'temurin:17.0.15'   # pin; sbt 2 needs 17+
+          apps: scala-cli:1.19.0 sbt
+      # sbt 2's `sbt` launcher defaults to a thin client that starts a background server. On a runner that server keeps
+      # the environment of the step that started it and can fail to start (`failed to connect to server`). `--server`
+      # runs sbt in the foreground, one JVM per call, as before sbt 2; the wrapper first on the PATH adds it everywhere.
+      - name: Make `sbt` run in the foreground
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/sbt-foreground"; mkdir -p "$dir"
+          printf '#!/usr/bin/env bash\nexec "%s" --server "$@"\n' "$(command -v sbt)" > "$dir/sbt"
+          chmod +x "$dir/sbt"; echo "$dir" >> "$GITHUB_PATH"
+      - name: Run snippets from documentation
+        working-directory: docs
+        run: |
+          scala-cli config power true
+          just test-snippets
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: |
+            ~/.cache/coursier/v1
+            ~/.cache/scalacli
+            ~/.sbt
+            ~/.ivy2/cache
+          key: snippets-coursier-${{ runner.os }}-${{ hashFiles('docs/docs/*.md', 'docs/Justfile', 'scripts/test-snippets.scala') }}
+
   build:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.action != 'labeled'
