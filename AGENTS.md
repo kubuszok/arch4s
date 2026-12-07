@@ -157,3 +157,7 @@ or `build.sbt`, and the scala-cli-md-spec skill when touching `docs/` or
 - Publish the docs site **before** publishing the Maven artifacts (CI builds docs
   first): `just -f docs/Justfile build` must pass, and `just -f docs/Justfile
   test-snippets` must pass before committing doc changes.
+- `README.md` stays short, Chimney/Hearth-style: badges, a short intro with highlights, the Read the Docs
+  pointer, Scaladex/Maven links, a small module table, and a contribution pointer. Detailed documentation
+  lives in `docs/` (published on RTD); contributor instructions (setup, local checks, PRs, releases) live in
+  `CONTRIBUTING.md`; code guidelines live in this file.
