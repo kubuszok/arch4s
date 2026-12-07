@@ -1,8 +1,12 @@
+# address for `just serve` (zensical serve --dev-addr, default localhost:8000);
+# override with e.g. ZENSICAL_DEV_ADDR=127.0.0.1:8080 just serve
+dev_addr := env_var_or_default("ZENSICAL_DEV_ADDR", "localhost:8000")
+
 build:
   uvx --from zensical zensical build
 
 serve: build
-  uvx --from zensical zensical serve
+  uvx --from zensical zensical serve --dev-addr {{dev_addr}}
 
 # Compile and run every ```scala snippet in docs/docs (those with `//> using`) against the
 # locally published artifacts - same convention as hearth/kindlings `test-snippets`.
@@ -10,7 +14,22 @@ test-snippets:
   #!/usr/bin/env bash
   set -euo pipefail
   cd ..
-  sbt -batch "publish-local-for-tests"
-  version=$(sbt -batch -error "print version" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 '^version$' | tail -1 | tr -d '\t ')
-  echo "testing doc snippets against arch4s $version"
-  scala-cli run scripts/test-snippets.scala -- --extra "arch4s-version=$version" "$PWD/docs/docs"
+  sbt --client "publish-local-for-tests"
+  # Determine the published version with `sbt -batch -error 'print version'`. `sbt --client 'print ...'`
+  # did NOT write the result to the captured stdout in a non-TTY, so `$(...)` came back empty and broke
+  # the release (it only "worked" in PR CI by winning a flush race). `-batch` is not a separate,
+  # non-client sbt: on sbt 2 it also goes through the sbtn thin client and only closes stdin (see the
+  # `sbt-server` skill of the `sbt@kubuszok` plugin). This is how hearth queries its version too, and it
+  # works for both SNAPSHOT and release. `-error` prints just the value. Keep the sbt call and the
+  # grep pipeline as SEPARATE statements, each `|| true`, so `set -euo pipefail` can't abort silently
+  # (grep no-match -> 1; head SIGPIPE -> 141) before the guard.
+  # Capture raw output so the guard can surface it on failure.
+  raw="$(sbt -batch -error 'print version' 2>&1 || true)"
+  arch4s_version="$(printf '%s\n' "${raw}" | sed -E 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -A1 '^version$' | tail -1 | tr -d '\t ' || true)"
+  if [ -z "${arch4s_version}" ]; then
+    echo "ERROR: could not determine arch4s version. sbt output was:" >&2
+    printf '%s\n' "${raw}" >&2
+    exit 1
+  fi
+  echo "testing doc snippets against arch4s ${arch4s_version}"
+  scala-cli run scripts/test-snippets.scala -- --extra "arch4s-version=${arch4s_version}" "$PWD/docs/docs"

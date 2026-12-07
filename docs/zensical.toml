@@ -1,6 +1,5 @@
 [project]
 site_name = "arch4s documentation"
-site_url = "https://kubuszok.com/arch4s/"
 repo_url = "https://github.com/kubuszok/arch4s"
 edit_uri = "edit/master/docs/docs/"
 docs_dir = "docs"
@@ -16,10 +15,14 @@ nav = [
   { "Example app" = "example.md" },
 ]
 
+strict = true # ensures that all links are valid
+
 copyright = """
 <div style="color: var(--md-footer-fg-color--lighter)">
 Copyright © 2026, <a href="https://kubuszok.com" target="_blank" rel="noopener">Kubuszok.com</a>.<br />
 arch4s is FOSS licensed under Apache 2.0<br />
+<br />
+Documentation made with <a href="https://zensical.org" target="_blank" rel="noopener">Zensical</a>, hosted on <a href="https://readthedocs.org/" target="_blank" rel="noopener">Read the Docs</a>
 </div>
 """
 
@@ -75,10 +78,12 @@ icon = "material/brightness-4"
 name = "Switch to system preference"
 
 [project.markdown_extensions]
+admonition = {}
 "pymdownx.details" = {}
 "pymdownx.inlinehilite" = {}
 "pymdownx.snippets" = {}
 "pymdownx.superfences" = {}
+"pymdownx.tasklist" = { clickable_checkbox = true, custom_checkbox = true }
 "pymdownx.highlight" = { anchor_linenums = true, line_spans = "__span", pygments_lang_class = true, use_pygments = true }
 
 [project.plugins.macros]
@@ -92,6 +97,10 @@ generator = false
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/kubuszok/arch4s"
+
+[[project.extra.social]]
+icon = "fontawesome/solid/book-bookmark"
+link = "https://index.scala-lang.org/kubuszok/arch4s"
 
 [project.extra.local]
 tag = "latest"

@@ -127,11 +127,22 @@ or `build.sbt`, and the scala-cli-md-spec skill when touching `docs/` or
 ## Documentation (zensical + scala-cli-md-spec)
 
 - Docs live in `docs/` (same conventions as hearth/kindlings/scala-cli-md-spec):
-  `docs/zensical.toml` (site config + nav), `docs/main.py` (macros plugin, exposes
-  `{{ arch4s_version() }}` - git describe, then `[project.extra.local] tag`, then
+  `docs/zensical.toml` (site config + nav, `strict = true`, no `site_url` - Read the
+  Docs supplies the canonical URL), `docs/main.py` (macros plugin, exposes
+  `{{ arch4s_version() }}` - git describe with a `-SNAPSHOT` suffix added when it is a
+  tag+offset so it matches sbt dynver, then `[project.extra.local] tag`, then
   `CI_LATEST_TAG`, else `latest`), and the markdown pages in `docs/docs/`.
-- `docs/Justfile` targets: `build` / `serve` (`uvx --from zensical zensical ...`),
-  and `test-snippets`, which runs `sbt -batch "publish-local-for-tests"` and then
+- The site is published on Read the Docs via the repo-root `.readthedocs.yaml`
+  (v2 config: `pip install zensical`, `zensical build -f docs/zensical.toml`, then copy
+  `docs/site/*` to `$READTHEDOCS_OUTPUT/html/`). Do not add a CI job for the site -
+  RTD builds it from that dot config. `docs/site/` is git-ignored.
+- `docs/Justfile` targets: `build` (`uvx --from zensical zensical build`), `serve`
+  (`zensical serve --dev-addr {{dev_addr}}`; the address defaults to
+  `localhost:8000` and can be selected locally with e.g.
+  `ZENSICAL_DEV_ADDR=127.0.0.1:8080 just -f docs/Justfile serve`), and
+  `test-snippets`, which runs `sbt --client "publish-local-for-tests"`, extracts the
+  version with a guarded `sbt -batch -error 'print version'` (never `sbt --client
+  'print ...'` in `$(...)` - non-TTY stdout races and can come back empty), then runs
   `scala-cli run scripts/test-snippets.scala -- --extra "arch4s-version=<version>" "$PWD/docs/docs"`.
 - `scripts/test-snippets.scala` is a scala-cli-md-spec runner: every ` ```scala `
   block in `docs/docs/*.md` that carries `//> using` directives is extracted and run

@@ -260,8 +260,9 @@ Covered, mapping to ArchUnit's API:
 
 ## Documentation
 
-Full docs live in [`docs/`](docs) and are published as a [zensical](https://zensical.org) site at
-<https://kubuszok.com/arch4s/> (nav: DSL, model, importing, library rules, errors, example app).
+Full docs live in [`docs/`](docs) and are published on [Read the Docs](https://readthedocs.org)
+(<https://arch4s.readthedocs.io/>, built from the repo-root [`.readthedocs.yaml`](.readthedocs.yaml)
+with [zensical](https://zensical.org)) — nav: DSL, model, importing, library rules, errors, example app.
 
 Every `scala` snippet in the docs that carries `//> using` directives is compiled and run against the
 published artifacts via [scala-cli-md-spec](https://github.com/kubuszok/scala-cli-md-spec), so the
@@ -269,7 +270,8 @@ examples are tested, not aspirational:
 
 ```bash
 just -f docs/Justfile build           # build the site (uvx --from zensical zensical build)
-just -f docs/Justfile serve           # build + serve locally
+just -f docs/Justfile serve           # build + serve locally on localhost:8000
+ZENSICAL_DEV_ADDR=127.0.0.1:8080 just -f docs/Justfile serve   # pick the port/address while working locally
 just -f docs/Justfile test-snippets   # sbt publish-local-for-tests, then run every doc snippet
 ```
 
