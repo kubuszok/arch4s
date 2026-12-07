@@ -86,10 +86,9 @@ example/    arch4s-example    demo app (web/service/infra/domain/legacy packages
   the `.tasty` files (pinned via `scalaVersion`).
 - No per-file license headers (the LICENSE file covers the repo). Package `arch4s.*`
   for library modules (`com.example.*` in example/).
-- Keep the importer and macros backend-specific: core/lang/library must not
-  depend on `scala.quoted` or Hearth; only `macros/` (JVM-only) implements the
-  interpolators, and JVM test axes get it on the test classpath (`macrosTestDep`
-  in build.sbt).
+- The interpolators/`theType[T]` macro live in `lang` itself (Hearth 0.4.6 is
+  cross-published for JVM/JS/Native, so `core`/`lang`/`library` stay pure Scala
+  with no `scala.quoted` dependency at runtime; only `importer` is JVM-only).
 
 ## Build / publishing conventions (sbt-kubuszok)
 
@@ -100,14 +99,14 @@ example/    arch4s-example    demo app (web/service/infra/domain/legacy packages
 - Versioning comes from git tags (sbt-git): a tag on HEAD = release, otherwise
   SNAPSHOT. Release with `sbt ci-release` (never add a custom `ci-release` alias).
 - `projectType := ProjectType.ScalaLibrary` on published modules (core, lang,
-  macros, importer, library); example/root stay `NonPublished`. Root aggregates all
+  importer, library); example/root stay `NonPublished`. Root aggregates all
   modules and enables `KubuszokRootPlugin`; CI/test aliases come from
   `al.commandAliases(...)`.
 - Cross-platform: `core`/`lang`/`library` build for JVM + Scala.js + Scala Native
-  (`platforms` in build.sbt; they are pure Scala, no JVM-only APIs). `importer` stays
-  JVM-only (needs `scala3-compiler` + `java.nio`), `macros` too (compiler-time only,
-  depends on Hearth), and so does `example`, whose tests drive the importer. Run all
-  axes with `sbt test`, or per axis: `ci-jvm-3`,
+  (`platforms` in build.sbt; they are pure Scala, no JVM-only APIs; the Hearth-based
+  macros in `lang` expand on every platform). `importer` stays JVM-only (needs
+  `scala3-compiler` + `java.nio`), and so does `example`, whose tests drive the
+  importer. Run all axes with `sbt test`, or per axis: `ci-jvm-3`,
   `ci-js-3`, `ci-native-3`.
 - Formatting: scalafmt (`.scalafmt.conf`, dialect scala3, braceless DSL preserved via
   `rewrite.scala3.removeOptionalBraces = false`). CI checks it; locally run
@@ -118,7 +117,32 @@ example/    arch4s-example    demo app (web/service/infra/domain/legacy packages
 
 ## Agent plugins
 
-`.claude/settings.json` enables the `sbt`, `metals` and `sbt-kubuszok` plugins from
-the `kubuszok` marketplace (kubuszok/agent-skills): use the sbt server (never bare
-batch `sbt` in agents), Metals MCP for lookups/compile errors, and the sbt-kubuszok
-skills when touching `project/plugins.sbt` or `build.sbt`.
+`.claude/settings.json` enables the `sbt`, `metals`, `sbt-kubuszok` and
+`scala-cli-md-spec` plugins from the `kubuszok` marketplace (kubuszok/agent-skills):
+use the sbt server (never bare batch `sbt` in agents), Metals MCP for
+lookups/compile errors, the sbt-kubuszok skills when touching `project/plugins.sbt`
+or `build.sbt`, and the scala-cli-md-spec skill when touching `docs/` or
+`scripts/test-snippets.scala`.
+
+## Documentation (zensical + scala-cli-md-spec)
+
+- Docs live in `docs/` (same conventions as hearth/kindlings/scala-cli-md-spec):
+  `docs/zensical.toml` (site config + nav), `docs/main.py` (macros plugin, exposes
+  `{{ arch4s_version() }}` - git describe, then `[project.extra.local] tag`, then
+  `CI_LATEST_TAG`, else `latest`), and the markdown pages in `docs/docs/`.
+- `docs/Justfile` targets: `build` / `serve` (`uvx --from zensical zensical ...`),
+  and `test-snippets`, which runs `sbt -batch "publish-local-for-tests"` and then
+  `scala-cli run scripts/test-snippets.scala -- --extra "arch4s-version=<version>" "$PWD/docs/docs"`.
+- `scripts/test-snippets.scala` is a scala-cli-md-spec runner: every ` ```scala `
+  block in `docs/docs/*.md` that carries `//> using` directives is extracted and run
+  as a standalone scala-cli snippet (blocks without `//> using` are documentation
+  only). The runner interpolates `{{ arch4s_version() }}` (and any other
+  `[project.extra]` keys from zensical.toml) into snippets before running them.
+  Markers: `// expected output:`, `// expected error:`, `// expected compile error:`,
+  `// compile-only`, `// file: x - part of y`. Keep snippets self-contained and their
+  printed output deterministic.
+- Use `{{ arch4s_version() }}` in `//> using dep com.kubuszok::arch4s-...:{{ arch4s_version() }}`
+  lines so docs always test against the version being built.
+- Publish the docs site **before** publishing the Maven artifacts (CI builds docs
+  first): `just -f docs/Justfile build` must pass, and `just -f docs/Justfile
+  test-snippets` must pass before committing doc changes.

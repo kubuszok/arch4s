@@ -1,0 +1,87 @@
+# The model
+
+The imported code model lives in `arch4s-core` and is backend-agnostic (cross-compiled to JVM/JS/Native). You
+normally don't build it by hand — [TastyImporter](importing.md) fills it from `.tasty` files — but the types are
+public and the rule engine works on any `ScalaTypes` you construct.
+
+```
+ScalaTypes                     the whole model: a list of ScalaType + package-level helpers
+└── ScalaType                  one class/trait/object: ref, package, flags, annotations, parents, members, dependencies
+    ├── TypeRef                a lightweight reference by fully qualified name
+    ├── Member                 a method / extension / constructor / val / var with kind, flags, signature
+    └── Dependency             a directed edge: origin (+ optional member) -> target, with a DepKind
+```
+
+```scala
+//> using scala 3.9.0
+//> using dep com.kubuszok::arch4s-lang:{{ arch4s_version() }}
+
+import arch4s.core.*
+
+val endpoint = ScalaType(
+  TypeRef("com.myapp.web.Endpoint"),
+  "com.myapp.web",
+  Set(TypeFlag.Trait),
+  Nil,
+  Nil,
+  Nil,
+  Nil
+)
+val controller = ScalaType(
+  TypeRef("com.myapp.web.Controller"),
+  "com.myapp.web",
+  Set(TypeFlag.Final),
+  List(TypeRef("arch4s.core.publicApi")),
+  List(TypeRef("com.myapp.web.Endpoint")),
+  List(Member("handle", MemberKind.Method, TypeRef("com.myapp.web.Controller"), "def handle(): Unit")),
+  List(
+    Dependency(TypeRef("com.myapp.web.Controller"), Some("handle"), TypeRef("com.myapp.service.Service"), DepKind.Call)
+  )
+)
+val service = ScalaType(TypeRef("com.myapp.service.Service"), "com.myapp.service", Set.empty, Nil, Nil, Nil, Nil)
+val schema = ScalaType(TypeRef("com.myapp.infra.db.Schema"), "com.myapp.infra.db", Set(TypeFlag.Private), Nil, Nil, Nil, Nil)
+val model = ScalaTypes(List(endpoint, controller, service, schema))
+
+println(s"packages=${model.packages}")
+println(s"trait=${endpoint.isTrait} final=${controller.isFinal} private=${schema.isPrivate}")
+println(s"annotated=${controller.annotations.map(_.fullName)}")
+println(s"dependentsOfService=${model.dependentsOf(service).map(_.name)}")
+println(s"controllerMethods=${controller.methods.map(_.name)}")
+println(s"depKind=${controller.dependencies.head.kind} originMember=${controller.dependencies.head.originMember}")
+// expected output:
+// packages=List(com.myapp.infra.db, com.myapp.service, com.myapp.web)
+// trait=true final=true private=true
+// annotated=List(arch4s.core.publicApi)
+// dependentsOfService=List(com.myapp.web.Controller)
+// controllerMethods=List(handle)
+// depKind=Call originMember=Some(handle)
+```
+
+## Flags and kinds
+
+- `TypeFlag`: `Trait, Abstract, Final, Case, Sealed, Enum, Object, Given, Private, Protected` — with helpers on
+  `ScalaType` (`isTrait`, `isFinal`, `isPrivate`, ...). `Private` also covers qualified-private
+  (`private[db]`) types, which the importer detects from `privateWithin`.
+- `MemberKind`: `Constructor, Method, Extension, Val, Var, TypeMember` — extension methods are first-class
+  members (`MemberKind.Extension`), as are `inline def`s (`MemberFlag.Inline`), givens, parameters and return
+  types (`Member.parameterTypes` / `returnType`).
+- `DepKind`: `Inheritance, TypeReference, Call, FieldAccess, Instantiation, Annotation, InstanceOf`, each with
+  a verb phrase (`describe`) used in violation messages.
+- Every `Dependency` and `Member` can carry a `SourcePos(file, line)` — that's what makes violation reports
+  point at real code.
+
+## Validated name types
+
+Names in the public API are **opaque validated types**, not raw strings:
+
+- `Package` — a package *pattern* (`com.myapp..web`, `..` = wildcard), matched by `PackagePattern`;
+- `TypeName` — a full type name with optional generic arguments (`com.myapp.Foo`,
+  `scala.collection.immutable.List[scala.Int]`); in the dependency model it addresses the *erased* type;
+- `MethodName` — `bar` or `com.myapp.Foo.bar`.
+
+Construct them with the compile-time validated literals from `arch4s.lang` (`pkg"..."`, `typeName"..."`,
+`method"..."`, `theType"..."`) or the runtime smart constructors (`Package("...")` etc., which return
+`Either[ValidationErrors, ...]` via `fromString` or throw `IllegalArgumentException`). `TypeName.fromClassTag[T]`
+is the `ClassTag`-based spelling of Java's `Foo.class` — note it erases opaque types, so prefer `theType[T]` /
+`typeName"..."` for those. Validation failures are structured: a non-empty sorted set of the `NameError` enum
+(`Empty`, `TripleDot`, `InvalidSegment`, `WildcardNotAllowed`) — see [Errors](errors.md).

@@ -1,0 +1,97 @@
+[project]
+site_name = "arch4s documentation"
+site_url = "https://kubuszok.com/arch4s/"
+repo_url = "https://github.com/kubuszok/arch4s"
+edit_uri = "edit/master/docs/docs/"
+docs_dir = "docs"
+
+nav = [
+  { "Welcome" = "index.md" },
+  { "Installation" = "installation.md" },
+  { "The DSL" = "the-dsl.md" },
+  { "The model" = "the-model.md" },
+  { "Importing TASTy" = "importing.md" },
+  { "Library rules" = "library-rules.md" },
+  { "Errors" = "errors.md" },
+  { "Example app" = "example.md" },
+]
+
+copyright = """
+<div style="color: var(--md-footer-fg-color--lighter)">
+Copyright © 2026, <a href="https://kubuszok.com" target="_blank" rel="noopener">Kubuszok.com</a>.<br />
+arch4s is FOSS licensed under Apache 2.0<br />
+</div>
+"""
+
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
+
+[project.theme]
+variant = "classic"
+language = "en"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "content.code.select",
+  "content.tooltips",
+  "navigation.expand",
+  "navigation.footer",
+  "navigation.instant",
+  "navigation.instant.progress",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tracking",
+  "search.highlight",
+  "search.suggest",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[project.theme.font]
+code = "Fira Code"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+[project.theme.palette.toggle]
+icon = "material/brightness-auto"
+name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "red"
+[project.theme.palette.toggle]
+icon = "material/brightness-7"
+name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+[project.theme.palette.toggle]
+icon = "material/brightness-4"
+name = "Switch to system preference"
+
+[project.markdown_extensions]
+"pymdownx.details" = {}
+"pymdownx.inlinehilite" = {}
+"pymdownx.snippets" = {}
+"pymdownx.superfences" = {}
+"pymdownx.highlight" = { anchor_linenums = true, line_spans = "__span", pygments_lang_class = true, use_pygments = true }
+
+[project.plugins.macros]
+module_name = "main"
+
+[project.plugins.search]
+
+[project.extra]
+generator = false
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/kubuszok/arch4s"
+
+[project.extra.local]
+tag = "latest"

@@ -1,0 +1,16 @@
+build:
+  uvx --from zensical zensical build
+
+serve: build
+  uvx --from zensical zensical serve
+
+# Compile and run every ```scala snippet in docs/docs (those with `//> using`) against the
+# locally published artifacts - same convention as hearth/kindlings `test-snippets`.
+test-snippets:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cd ..
+  sbt -batch "publish-local-for-tests"
+  version=$(sbt -batch -error "print version" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -A1 '^version$' | tail -1 | tr -d '\t ')
+  echo "testing doc snippets against arch4s $version"
+  scala-cli run scripts/test-snippets.scala -- --extra "arch4s-version=$version" "$PWD/docs/docs"
