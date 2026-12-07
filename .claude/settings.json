@@ -4,13 +4,15 @@
       "source": {
         "source": "github",
         "repo": "kubuszok/agent-skills"
-      }
+      },
+      "autoUpdate": true
     }
   },
   "enabledPlugins": {
+    "sbt-kubuszok@kubuszok": true,
+    "hearth@kubuszok": true,
     "sbt@kubuszok": true,
     "metals@kubuszok": true,
-    "sbt-kubuszok@kubuszok": true,
     "scala-cli-md-spec@kubuszok": true
   }
 }

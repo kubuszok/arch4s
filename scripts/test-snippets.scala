@@ -15,20 +15,31 @@ import scala.jdk.CollectionConverters.*
 case class ZensicalExtra(extra: Map[String, String])
 object ZensicalExtra {
 
-  /** Reads `[project.extra]` from zensical.toml and flattens it into dotted keys, so that
-    * `{{ some.key }}`-style macros used in markdown can be interpolated into snippets.
+  /** Reads `[project.extra]` from zensical.toml and flattens it into dotted keys, so that `{{ some.key }}`-style macros
+    * used in markdown can be interpolated into snippets.
     */
   def parse(cfgFile: File): Either[String, ZensicalExtra] = {
     import org.tomlj.Toml
     def decode(any: Any): Map[String, String] = any match {
       case table: org.tomlj.TomlTable =>
-        table.keySet().asScala.toList.flatMap { k =>
-          decode(table.get(k)).map { case (k2, v) => if k2.isEmpty then k -> v else s"$k.$k2" -> v }
-        }.toMap
+        table
+          .keySet()
+          .asScala
+          .toList
+          .flatMap { k =>
+            decode(table.get(k)).map { case (k2, v) => if k2.isEmpty then k -> v else s"$k.$k2" -> v }
+          }
+          .toMap
       case array: org.tomlj.TomlArray =>
-        array.toList().asScala.toList.zipWithIndex.flatMap {
-          case (i, idx) => decode(i).map { case (k2, v) => if k2.isEmpty then s"[$idx]" -> v else s"[$idx].$k2" -> v }
-        }.toMap
+        array
+          .toList()
+          .asScala
+          .toList
+          .zipWithIndex
+          .flatMap { case (i, idx) =>
+            decode(i).map { case (k2, v) => if k2.isEmpty then s"[$idx]" -> v else s"[$idx].$k2" -> v }
+          }
+          .toMap
       case other => Map("" -> other.toString)
     }
     for {
@@ -55,16 +66,14 @@ class Arch4sRunner(runner: Runner)(arch4sVersion: String, zensicalExtra: Map[Str
 
   export runner.{docsDir, filter, tmpDir}
 
-  extension (snippet: Snippet)
-    def howToRun: Runner.Strategy = runner.howToRun(snippet)
+  extension (snippet: Snippet) def howToRun: Runner.Strategy = runner.howToRun(snippet)
 
   extension (snippet: Snippet)
     def adjusted: Snippet =
       // interpolate templates before Default adjustments
       runner.adjusted(snippet.copy(content = interpolateTemplates(snippet.content)))
 
-  extension (snippets: List[Snippet])
-    def adjusted: List[Snippet] = runner.adjusted(snippets)
+  extension (snippets: List[Snippet]) def adjusted: List[Snippet] = runner.adjusted(snippets)
 }
 
 /** Usage (from the project root, see docs/Justfile `test-snippets`):
