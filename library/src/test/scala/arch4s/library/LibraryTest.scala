@@ -114,4 +114,42 @@ class LibraryTest extends munit.FunSuite:
     assert(err.getMessage.contains("com.app.infra.Repo"))
     assert(err.getMessage.contains("may only access"))
   }
+
+  test("noCycles(\"app.(*)..\") groups sub-packages into feature slices and reports cross-feature cycles") {
+    // orders and users use each other through different sub-packages
+    val model = ScalaTypes(
+      List(
+        cls("app.orders.services", "Checkout", ("app.users.domain.User", DepKind.Call)),
+        cls("app.users.domain", "User"),
+        cls("app.users.services", "Profile", ("app.orders.domain.Order", DepKind.Call)),
+        cls("app.orders.domain", "Order")
+      )
+    )
+    val result = Slices.noCycles("app.(*)..").evaluate(model)
+    assert(result.hasViolation, s"expected a slice cycle, got: ${result.violations}")
+    assert(result.violations.head.description.contains("app.orders"))
+    assert(result.violations.head.description.contains("app.users"))
+    // the plain per-package rule does not see it
+    assert(!Slices.noPackageCycles(Package("app..")).evaluate(model).hasViolation)
+  }
+
+  test("noCyclesBy groups by a custom function") {
+    val model = ScalaTypes(
+      List(
+        cls("app.orders.services", "Checkout", ("app.users.domain.User", DepKind.Call)),
+        cls("app.users.domain", "User", ("app.orders.services.Checkout", DepKind.Call))
+      )
+    )
+    val byFeature = Slices.noCyclesBy("features")(pkg => Some(pkg.split('.').drop(1).headOption.getOrElse(pkg)))
+    assert(byFeature.evaluate(model).hasViolation)
+    val allOne = Slices.noCyclesBy("all")(_ => Some("all"))
+    assert(!allOne.evaluate(model).hasViolation, "one slice cannot cycle with itself")
+  }
+
+  test("sliceOfPackage maps packages to slices with the capture substituted") {
+    assertEquals(Slices.sliceOfPackage("app.(*)..", "app.orders.services"), Some("app.orders"))
+    assertEquals(Slices.sliceOfPackage("app.(*)..", "app.orders"), Some("app.orders"))
+    assertEquals(Slices.sliceOfPackage("app.(*)..", "other.orders"), None)
+    assertEquals(Slices.sliceOfPackage("com.myapp.(*)..", "com.myapp.web.rest"), Some("com.myapp.web"))
+  }
 end LibraryTest

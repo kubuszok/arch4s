@@ -30,6 +30,58 @@ object Slices:
         )
     )
 
+  /** No cyclic dependencies between slices, where the slice of a package is named by `sliceOfPackage` - the equivalent
+    * of ArchUnit's `slices().should().beFreeOfCycles()` with a custom grouping, e.g.
+    * `Slices.noCyclesBy("features")(pkg => ...)`.
+    */
+  def noCyclesBy(description: String)(sliceOfPackage: String => Option[String]): ArchRule =
+    ArchRule(
+      description,
+      model =>
+        val edges = model.types
+          .flatMap(c =>
+            sliceOfPackage(c.packageName).toList.flatMap { a =>
+              c.dependencies.flatMap { d =>
+                val targetPkg =
+                  model.byFullNameString(d.target.fullName).map(_.packageName).getOrElse(d.target.packageName)
+                sliceOfPackage(targetPkg).map(b => (a, b))
+              }
+            }
+          )
+          .filter { case (a, b) => a != b }
+          .distinct
+        val graph: Map[String, Set[String]] =
+          edges.groupBy(_._1).map((k, v) => k -> v.map(_._2).toSet)
+        val cycles = CycleFinder.findCycles(graph)
+        EvaluationResult(
+          description,
+          cycles.map(c => Violation(s"slice dependency cycle: ${c.mkString(" -> ")}")),
+          model.types.size
+        )
+    )
+
+  /** No cyclic dependencies between slices matched by a package pattern with a capture, e.g.
+    * `Slices.noCycles("app.(*)..")` groups `app.orders.services` and `app.orders.domain` into the slice `app.orders` -
+    * ArchUnit's `slices().matching("app.(*)..").should().beFreeOfCycles()`.
+    */
+  def noCycles(pattern: String): ArchRule =
+    noCyclesBy(s"slices matching '$pattern' should not form dependency cycles")(sliceOfPackage(pattern, _))
+
+  /** Matches a package against a slice pattern with a `(*)` capture: `app.(*)..` maps `app.orders.services` to the
+    * slice `app.orders`. `..` matches any number of segments, `(*)` captures exactly one.
+    */
+  private[library] def sliceOfPackage(pattern: String, packageName: String): Option[String] =
+    val pat = pattern.split("\\.", -1).toList.map(t => if t.isEmpty then ".." else t)
+    val segs = packageName.split("\\.", -1).toList.filter(_.nonEmpty)
+    def go(p: List[String], s: List[String]): Option[List[String]] =
+      (p, s) match
+        case (Nil, Nil)                                         => Some(Nil)
+        case (t :: pt, seg :: ss) if t == "(*)" || t == "(...)" => go(pt, ss).map(seg :: _)
+        case (".." :: pt, _)                  => go(pt, s).orElse(if s.nonEmpty then go(p, s.tail) else None)
+        case (t :: pt, seg :: ss) if t == seg => go(pt, ss).map(t :: _)
+        case _                                => None
+    go(pat, segs).map(_.mkString("."))
+
   /** No cyclic dependencies between types (optionally restricted to types in packages matching `packagePattern`).
     * Violations report one concrete cycle per cyclic group.
     */
