@@ -246,4 +246,22 @@ class TastyImporterTest extends munit.FunSuite:
     assert(shapeFirst.exists(_.endsWith("Positions.scala")), s"shape first: $shapeFirst")
     assert(codecFirst.exists(_.endsWith("Positions.scala")), s"codec first: $codecFirst")
   }
+
+  test("importSystemProperty and importJavaClassPath accept ImportOptions") {
+    // both entry points take options; with onlyPackages the model is filtered the same way
+    System.setProperty("arch4s.testClasses", System.getProperty("arch4s.testClasses"))
+    val filtered = TastyImporter.importSystemProperty(
+      "arch4s.testClasses",
+      ImportOptions.onlyPackages(Package("arch4s.importer.fixtures.alpha"))
+    )
+    assert(filtered.types.nonEmpty)
+    assert(filtered.types.forall(_.packageName == "arch4s.importer.fixtures.alpha"))
+    // accepts options and applies them to the java.class.path scan
+    val viaJavaClassPath = TastyImporter.importJavaClassPath(
+      ImportOptions(includeJars = false, onlyPackages = Some(Package("arch4s.importer.fixtures..")))
+    )
+    assert(viaJavaClassPath.types.forall(_.packageName.startsWith("arch4s.importer.fixtures.")))
+    val empty = TastyImporter.importSystemProperty("arch4s.nonexistent.property")
+    assert(empty.isEmpty)
+  }
 end TastyImporterTest
