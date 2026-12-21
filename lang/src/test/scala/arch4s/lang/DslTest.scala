@@ -127,6 +127,59 @@ class DslTest extends munit.FunSuite:
     assert(r1.and(r2).evaluate(bad).hasViolation)
   }
 
+  test("as re-describes the rule and its failure report") {
+    val rule = types.should:
+      in(Package("com.myapp..web")):
+        not(access(types in Package("com.myapp..infra")))
+    val bad = ScalaTypes(List(web.copy(dependencies = List(dep(web, "com.myapp.infra.db.UserRepository"))), infra))
+    val report = rule.as("web must go through services").evaluate(bad).report
+    assertEquals(report.linesIterator.next(), "Architecture rule violated: web must go through services", report)
+  }
+
+  test("and/or keep priority, allowEmpty and name of the combined rules") {
+    val rule = types.should:
+      in(Package("com.myapp..web")):
+        not(access(types in Package("com.myapp..infra")))
+    val strict = rule.named("web-infra").asPriority(Priority.HIGH).allowEmptyShould
+    for combined <- List(strict.and(strict), strict.or(strict)) do
+      assertEquals(combined.name, Some("web-infra"))
+      assertEquals(combined.priority, Priority.HIGH)
+      assert(combined.allowEmpty)
+      assert(combined.checkEither(ScalaTypes(Nil)).isRight, "combined rule should pass on an empty model")
+  }
+
+  test("violations carry origin, member, target and kind, and key on them") {
+    val rule = types.should:
+      in(Package("com.myapp..web")):
+        not(access(types in Package("com.myapp..infra")))
+    val bad = ScalaTypes(List(web.copy(dependencies = List(dep(web, "com.myapp.infra.db.UserRepository"))), infra))
+    val v = rule.evaluate(bad).violations.head
+    assertEquals(v.origin, Some(web.ref))
+    assertEquals(v.originMember, Some("run"))
+    assertEquals(v.target, Some(infra.ref))
+    assertEquals(v.kind, Some(DepKind.Call))
+    assertEquals(v.key, s"${web.ref.fullName}|run|${infra.ref.fullName}|Call")
+  }
+
+  test("onlyBeAccessedBy reports one violation per accessing member") {
+    val dbRef = TypeRef("com.myapp.infra.db.Db")
+    val controllerRef = TypeRef("com.myapp.web.Controller")
+    val controller = cls(
+      "com.myapp.web",
+      "Controller",
+      Dependency(controllerRef, Some("list"), dbRef, DepKind.Call),
+      Dependency(controllerRef, Some("save"), dbRef, DepKind.Call)
+    )
+    val model = ScalaTypes(List(controller, cls("com.myapp.infra.db", "Db")))
+    val rule = types.should:
+      in(Package("com.myapp..infra")):
+        onlyBeAccessedBy(types in Package("com.myapp..service"))
+    val violations = rule.evaluate(model).violations
+    assertEquals(violations.size, 2, s"violations: ${violations.map(_.description)}")
+    assert(violations.exists(v => v.originMember.contains("list") && v.target == Some(dbRef)))
+    assert(violations.exists(v => v.originMember.contains("save") && v.target == Some(dbRef)))
+  }
+
   test("a selector can be the subject of a rule (in(selector) and selector.should)") {
     val repoRef = TypeRef("com.myapp.repo.UserRepository")
     val webRef = TypeRef("com.myapp.web.WebController")
@@ -203,5 +256,26 @@ class DslTest extends munit.FunSuite:
     assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
     assert(violations.head.description.contains("app.orders.Wiring"))
     assert(!violations.head.description.contains("Order"))
+  }
+
+  test("access(method\"Owner.member\") restricts the prohibition to that target member") {
+    val mailerRef = TypeRef("com.myapp.mail.Mailer")
+    val signupRef = TypeRef("com.myapp.service.Signup")
+    def call(member: String) = Dependency(signupRef, Some("run"), mailerRef, DepKind.Call, None, Some(member))
+    val signup = cls("com.myapp.service", "Signup", call("send"), call("sendLater"))
+    val mailer = cls("com.myapp.mail", "Mailer")
+    val model = ScalaTypes(List(signup, mailer))
+    val noSend = types.should:
+      in(Package("com.myapp..service")):
+        not(access(method"com.myapp.mail.Mailer.send"))
+    val violations = noSend.evaluate(model).violations
+    assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
+    assert(violations.head.description.contains("Mailer.send,"), violations.head.description)
+    assert(!violations.head.description.contains("sendLater"))
+    // a simple method name matches that member of any accessed type
+    val noSendAnywhere = types.should:
+      in(Package("com.myapp..service")):
+        not(access(method"send"))
+    assertEquals(noSendAnywhere.evaluate(model).violations.size, 1)
   }
 end DslTest

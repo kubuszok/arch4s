@@ -122,6 +122,53 @@ class RulesGapsTest extends munit.FunSuite:
     assert(!err.getMessage.contains("com.app.b.B"), err.getMessage)
   }
 
+  test("freeze keeps the rule's name, priority and allowEmpty") {
+    val store = new ViolationStore:
+      var data: Set[String] = Set.empty
+      def load(): Set[String] = data
+      def save(keys: Set[String]): Unit = data = keys
+    val rule = arch4s.lang.types
+      .should:
+        arch4s.lang.in(Package("com.app..a")):
+          arch4s.lang.not(arch4s.lang.access(arch4s.lang.types in Package("com.app..")))
+      .named("a-rule")
+      .asPriority(arch4s.lang.Priority.HIGH)
+      .allowEmptyShould
+    val frozen = Freeze.freeze(rule, store)
+    assertEquals(frozen.name, Some("a-rule"))
+    assertEquals(frozen.priority, arch4s.lang.Priority.HIGH)
+    assert(frozen.allowEmpty)
+    assert(frozen.checkEither(ScalaTypes(Nil)).isRight)
+  }
+
+  test("frozen violations are keyed by the dependency edge, not the rule's wording") {
+    val store = new ViolationStore:
+      var data: Set[String] = Set.empty
+      def load(): Set[String] = data
+      def save(keys: Set[String]): Unit = data = keys
+    val model = ScalaTypes(List(cls("com.app.web", "Controller", "com.app.infra.Db"), cls("com.app.infra", "Db")))
+    def noInfra(p: Package) = arch4s.lang.types.should:
+      arch4s.lang.in(p):
+        arch4s.lang.not(arch4s.lang.access(arch4s.lang.types in Package("com.app..infra")))
+    // freeze under one wording, check with an equivalent rule worded differently
+    Freeze.writeStore(noInfra(Package("com.app..web")), model, store)
+    val reworded = noInfra(Package("com.app..web")).as("web must not touch infra")
+    assertEquals(Freeze.freeze(reworded, store).evaluate(model).violations.size, 0)
+    // an equivalent pattern covers the same edges: no new violations either
+    val equivalent = noInfra(Package("com.app..web.."))
+    assertEquals(Freeze.freeze(equivalent, store).evaluate(model).violations.size, 0)
+    // a genuinely new forbidden edge is not in the store and surfaces
+    val withNew = ScalaTypes(
+      List(
+        cls("com.app.web", "Controller", "com.app.infra.Db", "com.app.infra.Db2"),
+        cls("com.app.infra", "Db"),
+        cls("com.app.infra", "Db2")
+      )
+    )
+    val remaining = Freeze.freeze(noInfra(Package("com.app..web")), store).evaluate(withNew).violations
+    assertEquals(remaining.map(_.target.map(_.fullName)), List(Some("com.app.infra.Db2")))
+  }
+
   test("freeze drops fixed violations so a reintroduced one fails again") {
     val store = new ViolationStore:
       var data: Set[String] = Set.empty
