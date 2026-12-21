@@ -80,15 +80,40 @@ private class Collector extends Inspector:
         override def traverseTree(tree: Tree)(owner: Symbol): Unit =
           tree match
             case cd: ClassDef =>
-              val cls = TypeBuilder.build(cd)
-              // a class and its companion object share the normalized name `X`;
-              // prefer the real class over the synthetic module class
-              types.get(cls.ref.fullName) match
-                case None       => types(cls.ref.fullName) = cls
-                case Some(prev) =>
-                  if cls.flags(TypeFlag.Object) && !prev.flags(TypeFlag.Object) then ()
-                  else types(cls.ref.fullName) = cls
+              // the compiler's synthetic per-file package object `<file>$package` is not a type
+              // of the source - skip it (its nested classes are re-homed by Names.normalize)
+              if !isSyntheticPackageObject(cd.symbol) then
+                val cls = TypeBuilder.build(cd)
+                // a class and its companion object share the normalized name `X`, and all
+                // anonymous/local classes of one owner share `Owner._.anon`/`Owner._.Local` -
+                // merge them into one entry keeping every member, parent and dependency
+                types.get(cls.ref.fullName) match
+                  case None       => types(cls.ref.fullName) = cls
+                  case Some(prev) => types(cls.ref.fullName) = merge(prev, cls)
             case _ =>
           traverseTreeChildren(tree)(owner)
       finder.traverseTree(tasty.ast)(Symbol.noSymbol)
+
+  private def isSyntheticPackageObject(using q: Quotes)(sym: q.reflect.Symbol): Boolean =
+    import q.reflect.*
+    sym.flags.is(Flags.Synthetic) && sym.name.contains("$package")
+
+  private def merge(a: arch4s.core.ScalaType, b: arch4s.core.ScalaType): arch4s.core.ScalaType =
+    import arch4s.core.{ScalaType, TypeFlag}
+    // a class with a companion is not itself an object - keep the class flags when there is one
+    val flags =
+      if a.flags(TypeFlag.Object) != b.flags(TypeFlag.Object) then
+        (if a.flags(TypeFlag.Object) then b.flags else a.flags
+      )
+      else a.flags ++ b.flags
+    ScalaType(
+      ref = a.ref,
+      packageName = a.packageName,
+      flags = flags,
+      annotations = (a.annotations ++ b.annotations).distinct,
+      parents = (a.parents ++ b.parents).distinct,
+      members = (a.members ++ b.members).distinctBy(m => (m.name, m.signature)),
+      dependencies = (a.dependencies ++ b.dependencies).distinctBy(d => (d.origin, d.originMember, d.target, d.kind)),
+      pos = a.pos.orElse(b.pos)
+    )
 end Collector

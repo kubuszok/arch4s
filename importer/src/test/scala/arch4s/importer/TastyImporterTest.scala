@@ -157,4 +157,55 @@ class TastyImporterTest extends munit.FunSuite:
       s"service should not own Worker.work: ${service.dependencies}"
     )
   }
+
+  test("companion object members are merged into the class entry") {
+    val user = imported.byFullName(TypeName("arch4s.importer.fixtures.companions.User")).get
+    val memberNames = user.members.map(_.name)
+    assert(memberNames.contains("parse"), s"members: $memberNames")
+    assert(memberNames.exists(_.startsWith("given_Encoder")), s"members: $memberNames")
+    val encoder = "arch4s.importer.fixtures.companions.Encoder"
+    assert(
+      user.dependencies.exists(d =>
+        d.target.fullName == encoder && d.originMember.exists(_.startsWith("given_Encoder"))
+      ),
+      s"deps: ${user.dependencies.map(d => (d.originMember, d.target.fullName))}"
+    )
+  }
+
+  test("singleton enum cases are found in the model") {
+    val status = imported.byFullName(TypeName("arch4s.importer.fixtures.companions.Status")).get
+    val memberNames = status.members.map(_.name)
+    assert(memberNames.contains("Open") && memberNames.contains("Closed"), s"members: $memberNames")
+  }
+
+  test("anonymous and same-named local classes are merged without losing parents") {
+    val jobs = imported.byFullName(TypeName("arch4s.importer.fixtures.companions.Jobs._.anon")).get
+    val parents = jobs.parents.map(_.fullName)
+    assert(parents.contains("java.lang.Runnable"), s"parents: $parents")
+    assert(parents.contains("java.io.Serializable"), s"parents: $parents")
+    val locals = imported.byFullName(TypeName("arch4s.importer.fixtures.companions.Locals._.Local")).get
+    assert(locals.ref.fullName == "arch4s.importer.fixtures.companions.Locals._.Local")
+  }
+
+  test("the synthetic per-file package object is not a type in the model") {
+    val pkgObj = imported.types.filter(t => t.ref.fullName.contains("$package") || t.ref.fullName.endsWith(".package"))
+    assertEquals(pkgObj, Nil, s"package objects in model: ${pkgObj.map(_.ref.fullName)}")
+    // the companion of a top-level opaque type is re-homed to the package, as written in the source
+    val userId = imported.byFullName(TypeName("arch4s.importer.fixtures.toplevel.UserId"))
+    assert(
+      userId.isDefined,
+      s"UserId missing; model: ${imported.types.map(_.ref.fullName).filter(_.contains("toplevel"))}"
+    )
+  }
+
+  test("member signatures and dependency targets spell top-level types the same way") {
+    val user = imported.byFullName(TypeName("arch4s.importer.fixtures.toplevel.User")).get
+    val id = user.members.find(_.name == "id").get
+    val expected = "arch4s.importer.fixtures.toplevel.UserId"
+    assertEquals(id.returnType, Some(expected))
+    assert(
+      user.dependencies.exists(d => d.target.fullName == expected),
+      s"deps: ${user.dependencies.map(_.target.fullName)}"
+    )
+  }
 end TastyImporterTest
