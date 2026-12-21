@@ -37,7 +37,7 @@ object PlantUml:
       description,
       model =>
         val deps = model.types
-          .flatMap(c => c.dependencies.map(d => (c.packageName, d.target.packageName)))
+          .flatMap(c => c.dependencies.map(d => (c.packageName, model.packageOf(d.target))))
           .filter { case (a, b) => a != b && model.packages.contains(b) }
           .distinct
         val violations = deps

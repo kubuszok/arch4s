@@ -17,7 +17,7 @@ object Slices:
         val pkgs = model.packages.filter(p => PackagePattern.matches(pattern, p))
         val edges = model.types
           .filter(c => pkgs.contains(c.packageName))
-          .flatMap(c => c.dependencies.map(d => (c.packageName, d.target.packageName)))
+          .flatMap(c => c.dependencies.map(d => (c.packageName, model.packageOf(d.target))))
           .filter { case (a, b) => a != b && pkgs.contains(b) }
           .distinct
         val graph: Map[String, Set[String]] =
@@ -46,7 +46,11 @@ object Slices:
         val names = types.map(_.ref.fullName).toSet
         val edges = types
           .flatMap(c => c.dependencies.map(d => (c.ref.fullName, d.target.fullName)))
-          .filter { case (a, b) => a != b && names.contains(b) }
+          // ignore edges between a type and the types nested in it (and vice versa): they are
+          // containment, not a dependency cycle
+          .filter { case (a, b) =>
+            a != b && names.contains(b) && !b.startsWith(a + ".") && !a.startsWith(b + ".")
+          }
           .distinct
         val graph: Map[String, Set[String]] =
           edges.groupBy(_._1).map((k, v) => k -> v.map(_._2).toSet)

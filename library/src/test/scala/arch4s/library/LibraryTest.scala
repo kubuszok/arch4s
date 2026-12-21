@@ -2,6 +2,7 @@ package arch4s.library
 
 import arch4s.core.*
 import arch4s.lang.Arch4sAssertionError
+import arch4s.lang.pkg
 
 class LibraryTest extends munit.FunSuite:
   private def cls(pkg: String, name: String, deps: (String, DepKind)*): ScalaType =
@@ -42,6 +43,50 @@ class LibraryTest extends munit.FunSuite:
     )
     val result = Slices.noPackageCycles().evaluate(model)
     assert(result.hasViolation)
+  }
+
+  test("noPackageCycles sees cycles through targets outside the model (e.g. top-level opaque types)") {
+    // UserId/OrderId have no ScalaType of their own; their package must come from the name
+    val model = ScalaTypes(
+      List(
+        cls("shop.users", "User", ("shop.orders.OrderId", DepKind.TypeReference)),
+        cls("shop.orders", "Order", ("shop.users.UserId", DepKind.TypeReference))
+      )
+    )
+    val result = Slices.noPackageCycles(pkg"shop..").evaluate(model)
+    assert(result.hasViolation, s"expected a cycle, got: ${result.violations}")
+    assert(result.violations.head.description.contains("shop.users"))
+    assert(result.violations.head.description.contains("shop.orders"))
+  }
+
+  test("noPackageCycles resolves the package of a nested target through the model") {
+    val model = ScalaTypes(
+      List(
+        cls("com.app", "Outer", ("com.app2.Outer2.Inner", DepKind.Call)),
+        cls("com.app2", "Outer2"),
+        cls("com.app2", "Outer2.Inner", ("com.app.Outer", DepKind.Call))
+      )
+    )
+    val result = Slices.noPackageCycles().evaluate(model)
+    assert(result.hasViolation, s"expected com.app <-> com.app2 cycle, got: ${result.violations}")
+  }
+
+  test("noTypeCycles ignores edges between a type and its nested types") {
+    val model = ScalaTypes(
+      List(
+        cls("com.app", "Outer", ("com.app.Outer.Inner", DepKind.Call)),
+        cls("com.app", "Outer.Inner", ("com.app.Outer", DepKind.Call))
+      )
+    )
+    val result = Slices.noTypeCycles().evaluate(model)
+    assert(!result.hasViolation, s"false cycle: ${result.violations}")
+  }
+
+  test("noTypeCycles still reports real cycles") {
+    val model = ScalaTypes(
+      List(cls("com.app", "A", ("com.app.B", DepKind.Call)), cls("com.app", "B", ("com.app.A", DepKind.Call)))
+    )
+    assert(Slices.noTypeCycles().evaluate(model).hasViolation)
   }
 
   test("layeredArchitecture passes when layers only depend downwards") {
