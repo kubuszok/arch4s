@@ -122,6 +122,43 @@ class RulesGapsTest extends munit.FunSuite:
     assert(!err.getMessage.contains("com.app.b.B"), err.getMessage)
   }
 
+  test("freeze drops fixed violations so a reintroduced one fails again") {
+    val store = new ViolationStore:
+      var data: Set[String] = Set.empty
+      def load(): Set[String] = data
+      def save(keys: Set[String]): Unit = data = keys
+    val rule = arch4s.lang.types.should:
+      arch4s.lang.in(Package("com.app.web")):
+        arch4s.lang.not(arch4s.lang.access(arch4s.lang.types in Package("com.app.infra")))
+    val broken = ScalaTypes(List(cls("com.app.web", "Controller", "com.app.infra.Db"), cls("com.app.infra", "Db")))
+    val fixed = ScalaTypes(List(cls("com.app.web", "Controller"), cls("com.app.infra", "Db")))
+    Freeze.writeStore(rule, broken, store)
+    val frozen = Freeze.freeze(rule, store)
+    assert(frozen.checkEither(broken).isRight, "frozen violation tolerated")
+    assert(frozen.checkEither(fixed).isRight, "fixed model passes")
+    assertEquals(store.load(), Set.empty, "store pruned after the violation was fixed")
+    assertEquals(Freeze.staleViolations(rule, broken, store), Set.empty)
+    assert(frozen.checkEither(broken).isLeft, "reintroduced violation fails again")
+  }
+
+  test("freeze with pruneStale = false leaves the store untouched") {
+    val store = new ViolationStore:
+      var data: Set[String] = Set.empty
+      def load(): Set[String] = data
+      def save(keys: Set[String]): Unit = data = keys
+    val rule = arch4s.lang.types.should:
+      arch4s.lang.in(Package("com.app.web")):
+        arch4s.lang.not(arch4s.lang.access(arch4s.lang.types in Package("com.app.infra")))
+    val broken = ScalaTypes(List(cls("com.app.web", "Controller", "com.app.infra.Db"), cls("com.app.infra", "Db")))
+    val fixed = ScalaTypes(List(cls("com.app.web", "Controller"), cls("com.app.infra", "Db")))
+    Freeze.writeStore(rule, broken, store)
+    val stored = store.load()
+    val frozen = Freeze.freeze(rule, store, pruneStale = false)
+    assert(frozen.checkEither(fixed).isRight)
+    assertEquals(store.load(), stored, "store unchanged")
+    assertEquals(Freeze.staleViolations(rule, fixed, store), stored)
+  }
+
   // ---- PlantUml ----
 
   test("PlantUml.parseEdges parses A --> B lines and skips comments") {
