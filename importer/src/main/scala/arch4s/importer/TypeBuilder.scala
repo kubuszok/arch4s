@@ -30,12 +30,16 @@ private[importer] object Names:
   def normalizeOpaqueName(fullName: String): String = normalize(fullName)
 
 private object TypeBuilder:
-  def build(using q: Quotes)(cd: q.reflect.ClassDef): ScalaType =
+  def build(using q: Quotes)(cd: q.reflect.ClassDef, sourceFile: Option[String] = None): ScalaType =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     val sym = cd.symbol
     val ref = TypeRef(Names.normalizeModuleClass(sym.fullName))
     val deps = mutable.ListBuffer[Dependency]()
+
+    // positions are taken from the tasty file being inspected: symbols unpickled from another
+    // file while this one is inspected would otherwise carry the wrong source file
+    given Option[String] = sourceFile
 
     // inheritance edges from the parents clause
     cd.parents.foreach { p =>
@@ -47,7 +51,7 @@ private object TypeBuilder:
     }
 
     // walk the body to find member-level dependencies
-    BodyWalker.walk(cd, ref, deps)
+    BodyWalker.walk(cd, ref, deps, sourceFile)
 
     ScalaType(
       ref = ref,
@@ -67,17 +71,17 @@ private object TypeBuilder:
     while o.exists && !o.flags.is(Flags.Package) do o = o.maybeOwner
     if o.exists then o.fullName else ""
 
-  private def symbolPos(using q: Quotes)(sym: q.reflect.Symbol): Option[SourcePos] =
+  private def symbolPos(using q: Quotes)(sym: q.reflect.Symbol)(using sourceFile: Option[String]): Option[SourcePos] =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
-    sym.pos.flatMap(p => scala.util.Try(SourcePos(p.sourceFile.path, p.startLine + 1)).toOption)
+    sym.pos.flatMap(p => scala.util.Try(SourcePos(sourceFile.getOrElse(p.sourceFile.path), p.startLine + 1)).toOption)
 
-  private def treePos(using q: Quotes)(tree: q.reflect.Tree): Option[SourcePos] =
+  private def treePos(using q: Quotes)(tree: q.reflect.Tree)(using sourceFile: Option[String]): Option[SourcePos] =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     scala.util.Try {
       val p = tree.pos
-      SourcePos(p.sourceFile.path, p.startLine + 1)
+      SourcePos(sourceFile.getOrElse(p.sourceFile.path), p.startLine + 1)
     }.toOption
 
   private def parentClassRef(using q: Quotes)(tree: q.reflect.Tree): Option[TypeRef] =
@@ -132,14 +136,21 @@ private object TypeBuilder:
     if f.is(Flags.Protected) then b += MemberFlag.Protected
     if f.is(Flags.Mutable) then b += MemberFlag.Mutable
     if f.is(Flags.Lazy) then b += MemberFlag.Lazy
-    if f.is(Flags.Override) then b += MemberFlag.Override
-    if f.is(Flags.Abstract) then b += MemberFlag.Abstract
+    if f.is(Flags.Override) || f.is(Flags.AbsOverride) then b += MemberFlag.Override
+    if f.is(Flags.Abstract) || f.is(Flags.AbsOverride) then b += MemberFlag.Abstract
     if f.is(Flags.Given) then b += MemberFlag.Given
     if f.is(Flags.ExtensionMethod) then b += MemberFlag.Extension
     if f.is(Flags.Inline) then b += MemberFlag.Inline
+    // compiler-generated members that are still listed (e.g. the super accessor of an
+    // `abstract override` member) are marked Synthetic instead of being dropped
+    if f.is(Flags.Synthetic) || f.is(Flags.Artifact) then b += MemberFlag.Synthetic
     b.result()
 
-  private def collectMembers(using q: Quotes)(sym: q.reflect.Symbol, ref: TypeRef): List[Member] =
+  private def collectMembers(using
+      q: Quotes
+  )(sym: q.reflect.Symbol, ref: TypeRef)(using
+      sourceFile: Option[String]
+  ): List[Member] =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     val all = sym.primaryConstructor :: (sym.declaredMethods ++ sym.declaredFields)

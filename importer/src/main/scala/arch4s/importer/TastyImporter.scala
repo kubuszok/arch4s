@@ -76,6 +76,9 @@ private class Collector extends Inspector:
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     for tasty <- tastys do
+      // positions are attributed to the file being inspected, even when symbols were
+      // unpickled from another tasty while this one was loaded
+      val sourceFile = scala.util.Try(tasty.ast.pos.sourceFile.path).toOption
       val finder = new TreeTraverser:
         override def traverseTree(tree: Tree)(owner: Symbol): Unit =
           tree match
@@ -83,7 +86,7 @@ private class Collector extends Inspector:
               // the compiler's synthetic per-file package object `<file>$package` is not a type
               // of the source - skip it (its nested classes are re-homed by Names.normalize)
               if !isSyntheticPackageObject(cd.symbol) then
-                val cls = TypeBuilder.build(cd)
+                val cls = TypeBuilder.build(cd, sourceFile)
                 // a class and its companion object share the normalized name `X`, and all
                 // anonymous/local classes of one owner share `Owner._.anon`/`Owner._.Local` -
                 // merge them into one entry keeping every member, parent and dependency

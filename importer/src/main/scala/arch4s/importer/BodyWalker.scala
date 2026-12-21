@@ -9,9 +9,17 @@ import scala.quoted.Quotes
   * when there is one.
   */
 private object BodyWalker:
-  def walk(using q: Quotes)(cd: q.reflect.ClassDef, origin: TypeRef, deps: mutable.ListBuffer[Dependency]): Unit =
+  def walk(using
+      q: Quotes
+  )(
+      cd: q.reflect.ClassDef,
+      origin: TypeRef,
+      deps: mutable.ListBuffer[Dependency],
+      sourceFile: Option[String] = None
+  ): Unit =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
+    given Option[String] = sourceFile
 
     val traverser = new TreeTraverser:
       private var currentMember: Option[String] = None
@@ -121,10 +129,10 @@ private object BodyWalker:
       private def add(target: TypeRef, kind: DepKind, pos: Option[SourcePos]): Unit =
         if target != origin then deps += Dependency(origin, currentMember, target, kind, pos)
 
-      private def posOf(tree: Tree): Option[SourcePos] =
+      private def posOf(tree: Tree)(using sourceFile: Option[String]): Option[SourcePos] =
         scala.util.Try {
           val p = tree.pos
-          SourcePos(p.sourceFile.path, p.startLine + 1)
+          SourcePos(sourceFile.getOrElse(p.sourceFile.path), p.startLine + 1)
         }.toOption
 
       private def classRefOfType(tp: TypeRepr): Option[TypeRef] =
