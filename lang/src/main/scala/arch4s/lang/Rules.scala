@@ -51,7 +51,7 @@ object Rules:
               )
             )
           else if seg.mayOnly
-            && model.byFullNameString(dep.target.fullName).isDefined
+            && (seg.mayOnlyIncludesExternal || model.byFullNameString(dep.target.fullName).isDefined)
             && !seg.matchesPackage(dep.target.packageName)
             && !seg.permissions.exists(matchesDirective)
           then

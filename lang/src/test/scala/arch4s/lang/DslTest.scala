@@ -126,4 +126,82 @@ class DslTest extends munit.FunSuite:
     val bad = ScalaTypes(List(web.copy(dependencies = List(dep(web, "com.myapp.infra.db.UserRepository")))))
     assert(r1.and(r2).evaluate(bad).hasViolation)
   }
+
+  test("a selector can be the subject of a rule (in(selector) and selector.should)") {
+    val repoRef = TypeRef("com.myapp.repo.UserRepository")
+    val webRef = TypeRef("com.myapp.web.WebController")
+    val repo = cls(
+      "com.myapp.repo",
+      "UserRepository",
+      Dependency(repoRef, Some("run"), TypeRef("com.myapp.infra.db.Db"), DepKind.Call)
+    )
+    val controller = cls(
+      "com.myapp.web",
+      "WebController",
+      Dependency(webRef, Some("run"), TypeRef("com.myapp.infra.db.Db"), DepKind.Call)
+    )
+    val db = cls("com.myapp.infra.db", "Db")
+    val model = ScalaTypes(List(repo, controller, db))
+    val subject = (types in Package("com.myapp..")).haveNameMatching("Repository$")
+    val rule1 = types.should:
+      in(subject):
+        not(access(types in Package("com.myapp..infra")))
+    val rule2 = subject.should:
+      not(access(types in Package("com.myapp..infra")))
+    for rule <- List(rule1, rule2) do
+      val violations = rule.evaluate(model).violations
+      assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
+      assert(violations.head.description.contains("UserRepository"))
+  }
+
+  test("selector shorthands are available on the types root") {
+    val caseClass = cls("com.myapp.domain", "User").copy(flags = Set(TypeFlag.Case))
+    val plain = cls("com.myapp.domain", "Helper")
+    val model = ScalaTypes(List(caseClass, plain))
+    val rule = types
+      .withFlag(TypeFlag.Case)
+      .should:
+        not(access(types in Package("com.myapp..infra")))
+    assertEquals(rule.evaluate(model).considered, 1)
+  }
+
+  test("onlyAccess also checks targets outside the imported model") {
+    val userRef = TypeRef("com.myapp.domain.User")
+    val user = cls(
+      "com.myapp.domain",
+      "User",
+      Dependency(userRef, None, TypeRef("java.lang.String"), DepKind.TypeReference),
+      Dependency(userRef, None, TypeRef("io.circe.Encoder"), DepKind.TypeReference)
+    )
+    val model = ScalaTypes(List(user))
+    val onlyJdk = types.should:
+      in(Package("com.myapp.domain")):
+        onlyAccess(types in Package("java.."))
+    val violations = onlyJdk.evaluate(model).violations
+    assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
+    assert(violations.head.description.contains("io.circe.Encoder"))
+    val onlyJdkAndCirce = types.should:
+      in(Package("com.myapp.domain")):
+        onlyAccess(types in Package("java.."), types in Package("io.circe.."))
+    assert(!onlyJdkAndCirce.evaluate(model).hasViolation)
+  }
+
+  test("exactly matches only the one package, not its sub-packages") {
+    assert(PackagePattern.matchesExactly(Package("app.orders"), "app.orders"))
+    assert(!PackagePattern.matchesExactly(Package("app.orders"), "app.orders.domain"))
+    val wiringRef = TypeRef("app.orders.Wiring")
+    val orderRef = TypeRef("app.orders.domain.Order")
+    val wiring = cls("app.orders", "Wiring", Dependency(wiringRef, Some("run"), TypeRef("app.infra.Db"), DepKind.Call))
+    val domain =
+      cls("app.orders.domain", "Order", Dependency(orderRef, Some("run"), TypeRef("app.infra.Db"), DepKind.Call))
+    val db = cls("app.infra", "Db")
+    val model = ScalaTypes(List(wiring, domain, db))
+    val rule = types.should:
+      in(exactly(pkg"app.orders")):
+        not(access(types in pkg"app..infra"))
+    val violations = rule.evaluate(model).violations
+    assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
+    assert(violations.head.description.contains("app.orders.Wiring"))
+    assert(!violations.head.description.contains("Order"))
+  }
 end DslTest
