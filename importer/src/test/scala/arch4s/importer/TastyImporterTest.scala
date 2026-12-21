@@ -123,4 +123,38 @@ class TastyImporterTest extends munit.FunSuite:
       s"type refs: ${alpha.dependencies.filter(_.kind == DepKind.TypeReference).map(_.target.fullName)}"
     )
   }
+
+  test("dependency targets are only types - never packages, <root> or <special-ops>") {
+    val notTypes = Set("<root>", "<special-ops>") ++ imported.packages
+    val offenders = imported.dependencies.filter(d => notTypes(d.target.fullName))
+    assertEquals(offenders, Nil, s"non-type dependency targets: $offenders")
+  }
+
+  test("one case class field of a forbidden type yields only <init> and the accessor") {
+    val cf = imported.byFullName(TypeName("arch4s.importer.fixtures.origins.CaseField")).get
+    val forbidden = "arch4s.importer.fixtures.origins.Forbidden"
+    val members = cf.dependencies.filter(_.target.fullName == forbidden).flatMap(_.originMember).distinct.sorted
+    assertEquals(members, List("<init>", "forbidden"), s"origin members: $members")
+  }
+
+  test("dependencies in lambdas and local defs are attributed to the enclosing method") {
+    val service = imported.byFullName(TypeName("arch4s.importer.fixtures.origins.Service")).get
+    val forbidden = "arch4s.importer.fixtures.origins.Forbidden"
+    val byMember = service.dependencies.filter(_.target.fullName == forbidden).flatMap(_.originMember).distinct.sorted
+    assertEquals(byMember, List("direct", "viaLambda", "viaLocalDef"), s"origin members: $byMember")
+  }
+
+  test("dependencies of a nested class belong to the nested class only") {
+    val worker = imported.byFullName(TypeName("arch4s.importer.fixtures.origins.Service.Worker")).get
+    val service = imported.byFullName(TypeName("arch4s.importer.fixtures.origins.Service")).get
+    val forbidden = "arch4s.importer.fixtures.origins.Forbidden"
+    assert(
+      worker.dependencies.exists(d => d.target.fullName == forbidden && d.originMember.contains("work")),
+      s"worker deps: ${worker.dependencies}"
+    )
+    assert(
+      !service.dependencies.exists(d => d.target.fullName == forbidden && d.originMember.contains("work")),
+      s"service should not own Worker.work: ${service.dependencies}"
+    )
+  }
 end TastyImporterTest

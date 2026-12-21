@@ -18,11 +18,22 @@ private object BodyWalker:
 
       override def traverseTree(tree: Tree)(owner: Symbol): Unit =
         tree match
-          case dd: DefDef =>
-            withMember(dd.symbol.name)(traverseTreeChildren(tree)(owner))
+          // a named nested class has its own entry in the model - do not attribute its body to
+          // this class; anonymous classes stay attributed to the enclosing member (they share
+          // one model name per owner)
+          case nested: ClassDef if nested.symbol != cd.symbol && !nested.symbol.isAnonymousClass =>
+          case dd: DefDef                                                                        =>
+            // only members owned by the walked class start a new member; lambdas, local defs and
+            // methods of nested classes belong to the enclosing member. Synthetic members
+            // (case-class copy/accessors, writeReplace, ...) are skipped entirely: their edges
+            // only repeat what the real members already record.
+            if dd.symbol.maybeOwner == cd.symbol then
+              if dd.symbol.flags.is(Flags.Synthetic) then ()
+              else withMember(dd.symbol.name)(traverseTreeChildren(tree)(owner))
+            else traverseTreeChildren(tree)(owner)
           // a class-level field starts a new member; a method *parameter* (ValDef owned by a DefDef)
           // must not - its type references belong to the enclosing method
-          case vd: ValDef if vd.symbol.maybeOwner.isClassDef =>
+          case vd: ValDef if vd.symbol.maybeOwner == cd.symbol =>
             withMember(vd.symbol.name)(traverseTreeChildren(tree)(owner))
           case vd: ValDef =>
             traverseTreeChildren(tree)(owner)
@@ -54,14 +65,28 @@ private object BodyWalker:
 
       private def recordTerm(s: Symbol, tree: Tree): Unit =
         if s.exists && !s.flags.is(Flags.Synthetic) then
-          val o = s.maybeOwner
           // skip methods inherited from Any/Object (isInstanceOf, equals, ...): universal noise
-          if o.exists && o.isClassDef && o.fullName != "java.lang.Object" && o.fullName != "scala.Any" then
+          termTarget(s).filter(t => t.fullName != "java.lang.Object" && t.fullName != "scala.Any").foreach { t =>
             val kind =
               if s.isClassConstructor then DepKind.Instantiation
               else if s.flags.is(Flags.Method) then DepKind.Call
               else DepKind.FieldAccess
-            add(TypeRef(Names.normalizeModuleClass(o.fullName)), kind, posOf(tree))
+            add(t, kind, posOf(tree))
+          }
+
+      /** The type a term symbol belongs to: the symbol itself for module classes (references to an object), otherwise
+        * its owner - unless the owner is a package, `<root>`, `<special-ops>` or the synthetic per-file `$package`
+        * object, which are not types.
+        */
+      private def termTarget(s: Symbol): Option[TypeRef] =
+        if s.isClassDef then Some(TypeRef(Names.normalizeModuleClass(s.fullName)))
+        else
+          val o = s.maybeOwner
+          if o.exists && o.isClassDef && !isPackageLike(o) then Some(TypeRef(Names.normalizeModuleClass(o.fullName)))
+          else None
+
+      private def isPackageLike(o: Symbol): Boolean =
+        o.flags.is(Flags.Package) || (o.flags.is(Flags.Synthetic) && o.name.contains("$package"))
 
       private def collectType(tp: TypeRepr, kind: DepKind, pos: Option[SourcePos]): Unit =
         // opaque types first: dealias ignores the opaque scope and would erase the alias
@@ -90,10 +115,7 @@ private object BodyWalker:
             collectType(r, kind, pos)
           case TermRef(_, _) =>
             val ts = t.termSymbol
-            if ts.exists then
-              val o = ts.maybeOwner
-              if o.exists && o.isClassDef then
-                add(TypeRef(Names.normalizeModuleClass(o.fullName)), DepKind.TypeReference, pos)
+            if ts.exists then termTarget(ts).foreach(t => add(t, DepKind.TypeReference, pos))
           case _ =>
 
       private def add(target: TypeRef, kind: DepKind, pos: Option[SourcePos]): Unit =
