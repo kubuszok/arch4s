@@ -48,14 +48,17 @@ object TastyImporter:
   /** Imports from the classpath stored in the given system property (wired up by the build, e.g.
     * `Test / javaOptions += s"-Darch4s.tastyClasspath=$${(Test / fullClasspath).value...}"`).
     */
-  def importSystemProperty(name: String = defaultClasspathProperty): ScalaTypes =
+  def importSystemProperty(
+      name: String = defaultClasspathProperty,
+      options: ImportOptions = ImportOptions()
+  ): ScalaTypes =
     Option(System.getProperty(name)).filter(_.nonEmpty) match
-      case Some(cp) => importClasspath(cp)
-      case None     => empty
+      case Some(cp) => importClasspath(cp, options)
+      case None     => options(empty)
 
   /** Imports from `java.class.path` (works when tests are forked with a plain classpath). */
-  def importJavaClassPath(): ScalaTypes =
-    importClasspath(System.getProperty("java.class.path", ""))
+  def importJavaClassPath(options: ImportOptions = ImportOptions()): ScalaTypes =
+    importClasspath(System.getProperty("java.class.path", ""), options)
 
   private def isArchive(p: Path): Boolean =
     val n = p.toString.toLowerCase
