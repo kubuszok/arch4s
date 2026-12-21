@@ -19,6 +19,14 @@ final case class ScalaTypes(types: List[ScalaType]):
 
   def packages: List[String] = types.map(_.packageName).distinct.sorted
 
+  /** The package of a dependency target: resolved through the model when the target is an imported type (nested types
+    * like `app.Outer.Inner` then report `app`, not `app.Outer`), otherwise the best-effort package derived from the
+    * name (external types, opaque types - which have no `ScalaType` of their own - are named so that their package is
+    * the text before the last dot).
+    */
+  def packageOf(ref: TypeRef): String =
+    byFullNameString(ref.fullName).map(_.packageName).getOrElse(ref.packageName)
+
   def filter(p: ScalaType => Boolean): ScalaTypes = ScalaTypes(types.filter(p))
 
   /** Classes that have at least one dependency targeting `c` (the reverse of `c.dependencies`). */
