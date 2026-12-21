@@ -7,14 +7,22 @@ import scala.quoted.Quotes
 
 private[importer] object Names:
   /** Tasty binary-ish names to model names: module class `Foo$` -> `Foo`, nested `Outer$Inner` -> `Outer.Inner`, opaque
-    * owned by a module `Ids$.UserId` -> `Ids.UserId`. (Replacing `$` before collapsing `$.` would produce a double dot -
-    * hence the order.)
+    * owned by a module `Ids$.UserId` -> `Ids.UserId`. Top-level definitions live in the compiler's synthetic per-file
+    * package object `<file>$package`, which is stripped so `app.domain.Foo$package.Bar` reads as `app.domain.Bar`, the
+    * way it is written in the source. (Replacing `$` before collapsing `$.` would produce a double dot - hence the
+    * order.)
     */
   def normalize(fullName: String): String =
     val noModule = if fullName.endsWith("$") then fullName.dropRight(1) else fullName
-    var out = noModule.replace("$.", ".").replace('$', '.')
+    val noPackageObject = noModule.replaceAll("\\.[^.]*\\$package\\$?(?=\\.|$)", "")
+    var out = noPackageObject.replace("$.", ".").replace('$', '.')
     while out.contains("..") do out = out.replace("..", ".")
     out
+
+  /** Normalizes a type as printed by `TypeRepr.show` (member signatures, return/parameter types) to the same spelling
+    * the dependency model uses for `TypeRef`s.
+    */
+  def normalizeShown(shown: String): String = normalize(shown)
 
   def normalizeModuleClass(fullName: String): String = normalize(fullName)
 
@@ -148,13 +156,18 @@ private object TypeBuilder:
           val tparams = if typeParams.isEmpty then "" else typeParams.mkString("[", ", ", "]")
           (
             kind,
-            s"${dd.name}$tparams(${termParams.map(p => s"${p.name}: ${p.tpt.tpe.show}").mkString(", ")}): ${dd.returnTpt.tpe.show}",
-            Some(dd.returnTpt.tpe.show),
-            termParams.map(_.tpt.tpe.show)
+            s"${dd.name}$tparams(${termParams.map(p => s"${p.name}: ${Names.normalizeShown(p.tpt.tpe.show)}").mkString(", ")}): ${Names.normalizeShown(dd.returnTpt.tpe.show)}",
+            Some(Names.normalizeShown(dd.returnTpt.tpe.show)),
+            termParams.map(p => Names.normalizeShown(p.tpt.tpe.show))
           )
         case vd: ValDef =>
           val kind = if s.flags.is(Flags.Mutable) then MemberKind.Var else MemberKind.Val
-          (kind, s"${vd.name}: ${vd.tpt.tpe.show}", Some(vd.tpt.tpe.show), Nil)
+          (
+            kind,
+            s"${vd.name}: ${Names.normalizeShown(vd.tpt.tpe.show)}",
+            Some(Names.normalizeShown(vd.tpt.tpe.show)),
+            Nil
+          )
         case _ =>
           (MemberKind.Method, s.name, None, Nil)
       Member(
