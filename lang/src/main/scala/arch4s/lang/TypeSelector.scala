@@ -1,6 +1,6 @@
 package arch4s.lang
 
-import arch4s.core.{Package, PackagePattern, ScalaType, TypeFlag, TypeName}
+import arch4s.core.{ExactPackage, Package, PackagePattern, ScalaType, TypeFlag, TypeName}
 
 import scala.annotation.targetName
 
@@ -34,6 +34,14 @@ final case class TypeSelector(predicate: ScalaType => Boolean, description: Stri
   @targetName("inTypeName")
   infix def in(t: TypeName): TypeSelector =
     TypeSelector(c2 => predicate(c2) && c2.ref.fullName == t.value, s"$description in type '${t.value}'")
+
+  /** `types in exactly(pkg"com.myapp.orders")` - only that one package, without its sub-packages. */
+  @targetName("inExactPackage")
+  infix def in(ep: ExactPackage): TypeSelector =
+    TypeSelector(
+      c => predicate(c) && PackagePattern.matchesExactly(Package(ep.value), c.packageName),
+      s"$description in exactly package '${ep.value}'"
+    )
 
   def that(p: ScalaType => Boolean, predicateDescription: String): TypeSelector =
     TypeSelector(c => predicate(c) && p(c), s"$description that $predicateDescription")

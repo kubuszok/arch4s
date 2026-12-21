@@ -128,6 +128,27 @@ object Package:
   def fromValidated(raw: String): Package = raw
 end Package
 
+/** A validated package pattern used for *exact* matching: `exactly(pkg"app.orders")` matches only the package
+  * `app.orders`, not its sub-packages (contrast with [[Package]], where `app.orders` also matches `app.orders.domain`).
+  */
+opaque type ExactPackage = String
+
+object ExactPackage:
+  extension (p: ExactPackage) def value: String = p
+
+  def fromString(raw: String): Either[ValidationErrors, ExactPackage] =
+    NameValidation.validatePackagePattern(raw).map(_ => raw)
+
+  def apply(raw: String): ExactPackage =
+    fromString(raw).fold(
+      errs => throw IllegalArgumentException(s"invalid package pattern '$raw': ${errs.messages.mkString("; ")}"),
+      identity
+    )
+
+  /** Internal: used by `exactly` in the DSL. */
+  def fromValidated(raw: String): ExactPackage = raw
+end ExactPackage
+
 /** A validated type name (fully qualified or simple, with optional generic arguments), e.g. `com.example.Foo` or
   * `scala.collection.immutable.List[scala.Int]`. In the dependency model a [[TypeName]] addresses the *erased* class
   * (`List[Int]` -> `scala.collection.immutable.List`).

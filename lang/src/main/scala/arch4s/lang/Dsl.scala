@@ -1,6 +1,6 @@
 package arch4s.lang
 
-import arch4s.core.{MemberKind, MethodName, Package, ScalaType, TypeName}
+import arch4s.core.{ExactPackage, MemberKind, MethodName, Package, ScalaType, TypeFlag, TypeName}
 
 import scala.annotation.targetName
 import scala.language.dynamics
@@ -75,8 +75,21 @@ object dsl:
     infix def in(r: TypesRoot): TypeSelector =
       r.selectedType.map(TypeSelector.all.in(_)).getOrElse(TypeSelector.all)
 
+    /** `types in exactly(pkg"com.myapp.orders")` - only that one package, without its sub-packages. */
+    @targetName("inExactPackage")
+    infix def in(ep: ExactPackage): TypeSelector = TypeSelector.all.in(ep)
+
     def that(p: ScalaType => Boolean, predicateDescription: String): TypeSelector =
       TypeSelector.all.that(p, predicateDescription)
+
+    /** `types.haveNameMatching("Repository$")` - shorthand for a selector on the root. */
+    def haveNameMatching(regex: String): TypeSelector = TypeSelector.all.haveNameMatching(regex)
+
+    /** `types.annotatedWith(typeName"...")` - shorthand for a selector on the root. */
+    def annotatedWith(annotation: TypeName): TypeSelector = TypeSelector.all.annotatedWith(annotation)
+
+    /** `types.withFlag(TypeFlag.Case)` - shorthand for a selector on the root. */
+    def withFlag(flag: TypeFlag): TypeSelector = TypeSelector.all.withFlag(flag)
 
     /** The single class this root is restricted to, if any (`theType[T]`). */
     def selectedType: Option[TypeName] = typeName
@@ -116,6 +129,27 @@ object dsl:
   /** Segment verb for one exact class root: `in(theType[com.myapp.Foo]): ...` / `in(theType"com.myapp.Foo"): ...`. */
   def in(r: TypesRoot)(body: RuleScope ?=> Unit)(using s: RuleScope): Unit =
     r.selectedType.fold(())(t => s.inTypeSegment(t)(body))
+
+  /** Segment verb for a selector: `in((types in pkg"app..").haveNameMatching("Repository$")): ...` - the rule's
+    * subjects are chosen with any [[TypeSelector]] (ArchUnit's `classes().that()...should()`).
+    */
+  def in(sel: TypeSelector)(body: RuleScope ?=> Unit)(using s: RuleScope): Unit =
+    s.inSelectorSegment(sel)(body)
+
+  /** Segment verb for exactly one package, without its sub-packages: `in(exactly(pkg"app.orders")): ...`. */
+  @targetName("inExactPackage")
+  def in(ep: ExactPackage)(body: RuleScope ?=> Unit)(using s: RuleScope): Unit =
+    s.inExactSegment(ep)(body)
+
+  /** `exactly(pkg"app.orders")` - exact package match: only that package, not its sub-packages. */
+  def exactly(p: Package): ExactPackage = ExactPackage(p.value)
+
+  /** "May only access" that also checks targets outside the imported model (ArchUnit's
+    * `onlyDependOnClassesThat().resideInAnyPackage(...)`): `in(pkg"app.domain"): onlyAccess(types in pkg"java..", types
+    * in pkg"scala..")`.
+    */
+  def onlyAccess(targets: TypeSelector*)(using s: RuleScope): Unit =
+    s.registerOnlyAccess(targets.toList)
 
   def access(target: TypeSelector)(using s: RuleScope): Unit =
     s.registerAccess(Directive(target, s.currentOriginKinds, s.currentOriginMember))
@@ -162,11 +196,19 @@ object dsl:
     def withOriginMember(m: MethodName)(body: RuleScope ?=> Unit): Unit
     def inPackageSegment(pattern: Package)(body: RuleScope ?=> Unit): Unit
     def inTypeSegment(name: TypeName)(body: RuleScope ?=> Unit): Unit
+    def inSelectorSegment(sel: TypeSelector)(body: RuleScope ?=> Unit): Unit
+    def inExactSegment(ep: ExactPackage)(body: RuleScope ?=> Unit): Unit
     def registerAccess(d: Directive): Unit
+    def registerOnlyAccess(targets: List[TypeSelector]): Unit
     def registerOnlyBeAccessedBy(targets: List[TypeSelector]): Unit
     def negate(body: => Unit): Unit
     def withOriginKinds(kinds: Set[MemberKind])(body: RuleScope ?=> Unit): Unit
   end RuleScope
+
+  /** A [[TypeSelector]] is also a rule root: `(types in pkg"app..").haveNameMatching("Repository$").should: ...`. */
+  extension (sel: TypeSelector)
+    def should(body: RuleScope ?=> Unit): ArchRule =
+      RuleBuilder.build(body, invert = false, rootClassName = None, rootSelector = Some(sel))
 
   // ---- compile-time validated name literals (Hearth-based macros, impls in DslMacros.scala) ----
   // `package"..."`/`class"..."` are not possible - `package` and `class` are Scala keywords and cannot be
@@ -195,32 +237,47 @@ private object RuleBuilder:
       body: RuleScope ?=> Unit,
       invert: Boolean,
       rootClassName: Option[TypeName],
-      priority: Priority
+      priority: Priority = Priority.MEDIUM,
+      rootSelector: Option[TypeSelector] = None
   ): ArchRule =
-    val builder = new Builder(invert, rootClassName, priority)
+    val builder = new Builder(invert, rootClassName, priority, rootSelector)
     body(using builder.scope)
     builder.toRule()
 
-final private class SegmentBuilder(val pattern: Option[Package], val typeName: Option[TypeName]):
+final private class SegmentBuilder(
+    val pattern: Option[Package],
+    val typeName: Option[TypeName],
+    val selector: Option[TypeSelector] = None,
+    val exactPattern: Option[Package] = None
+):
   val permissions = mutable.ListBuffer[Directive]()
   val prohibitions = mutable.ListBuffer[Directive]()
   val onlyBeAccessedBy = mutable.ListBuffer[TypeSelector]()
   var negating = false
   var checkReverse = false
+  var mayOnlyExternal = false
   def hasDirectives: Boolean = permissions.nonEmpty || prohibitions.nonEmpty || checkReverse
   def toSpec: SegmentSpec =
     SegmentSpec(
       pattern,
       typeName,
+      selector,
+      exactPattern,
       permissions.toList,
       prohibitions.toList,
       onlyBeAccessedBy.toList,
       checkReverse,
-      mayOnly = permissions.nonEmpty
+      mayOnly = permissions.nonEmpty,
+      mayOnlyIncludesExternal = mayOnlyExternal
     )
 
-final private class Builder(invert: Boolean, rootClassName: Option[TypeName], priority: Priority):
-  private val root = SegmentBuilder(None, rootClassName)
+final private class Builder(
+    invert: Boolean,
+    rootClassName: Option[TypeName],
+    priority: Priority,
+    rootSelector: Option[TypeSelector] = None
+):
+  private val root = SegmentBuilder(None, rootClassName, selector = rootSelector)
   private val stack = mutable.Stack[SegmentBuilder](root)
   private val originStack = mutable.Stack[Set[MemberKind]](Set.empty)
   private val memberStack = mutable.Stack[Option[MethodName]](None)
@@ -243,11 +300,22 @@ final private class Builder(invert: Boolean, rootClassName: Option[TypeName], pr
     def inTypeSegment(name: TypeName)(body: RuleScope ?=> Unit): Unit =
       pushSegment(SegmentBuilder(None, Some(name)))(body)
 
+    def inSelectorSegment(sel: TypeSelector)(body: RuleScope ?=> Unit): Unit =
+      pushSegment(SegmentBuilder(None, None, selector = Some(sel)))(body)
+
+    def inExactSegment(ep: ExactPackage)(body: RuleScope ?=> Unit): Unit =
+      pushSegment(SegmentBuilder(None, None, exactPattern = Some(Package(ep.value))))(body)
+
     def registerAccess(d: Directive): Unit =
       val seg = stack.top
       val prohibit = seg.negating != invert
       if prohibit then seg.prohibitions += d
       else seg.permissions += d
+
+    def registerOnlyAccess(targets: List[TypeSelector]): Unit =
+      val seg = stack.top
+      seg.permissions ++= targets.map(t => Directive(t, currentOriginKinds, currentOriginMember))
+      seg.mayOnlyExternal = true
 
     def registerOnlyBeAccessedBy(targets: List[TypeSelector]): Unit =
       stack.top.onlyBeAccessedBy ++= targets
