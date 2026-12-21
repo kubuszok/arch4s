@@ -1,6 +1,7 @@
 package arch4s.importer
 
 import arch4s.core.*
+import scala.jdk.CollectionConverters.*
 
 class TastyImporterTest extends munit.FunSuite:
   // build.sbt passes -Darch4s.testClasses=<Test/classDirectory> and forks the test JVM
@@ -207,5 +208,42 @@ class TastyImporterTest extends munit.FunSuite:
       user.dependencies.exists(d => d.target.fullName == expected),
       s"deps: ${user.dependencies.map(_.target.fullName)}"
     )
+  }
+
+  test("abstract override members carry the Override and Abstract flags; the super accessor is Synthetic") {
+    val stacked = imported.byFullName(TypeName("arch4s.importer.fixtures.flags.Stacked")).get
+    val routes = stacked.methods.find(_.name == "routes").get
+    assert(routes.flags(MemberFlag.Override), s"routes flags: ${routes.flags}")
+    assert(routes.flags(MemberFlag.Abstract), s"routes flags: ${routes.flags}")
+    val superAccessor = stacked.methods.find(_.name.contains("$super$")).get
+    assert(superAccessor.flags(MemberFlag.Synthetic), s"super accessor flags: ${superAccessor.flags}")
+    val plain = imported.byFullName(TypeName("arch4s.importer.fixtures.flags.Plain")).get
+    val plainRoutes = plain.methods.find(_.name == "routes").get
+    assert(plainRoutes.flags(MemberFlag.Override) && !plainRoutes.flags(MemberFlag.Abstract))
+  }
+
+  test("positions name the declaring file regardless of the import order") {
+    val classes = java.nio.file.Path.of(System.getProperty("arch4s.testClasses"))
+    val tastyFiles = {
+      val stream = java.nio.file.Files.walk(classes)
+      try stream.iterator().asScala.filter(_.toString.endsWith(".tasty")).toList
+      finally stream.close()
+    }
+    val shape = tastyFiles.filter(_.toString.endsWith("pos/Shape.tasty"))
+    val codec = tastyFiles.filter(_.toString.endsWith("pos/ShapeCodec.tasty"))
+    assert(
+      shape.size == 1 && codec.size == 1,
+      s"fixtures not found: ${tastyFiles.map(_.toString).filter(_.contains("pos"))}"
+    )
+    def namedPos(model: ScalaTypes): Option[String] =
+      for
+        t <- model.byFullName(TypeName("arch4s.importer.fixtures.pos.Shape.Named"))
+        m <- t.members.find(_.name == "<init>")
+        p <- m.pos
+      yield p.file
+    val shapeFirst = namedPos(TastyImporter.importPaths(shape ++ codec, ImportOptions(includeJars = false)))
+    val codecFirst = namedPos(TastyImporter.importPaths(codec ++ shape, ImportOptions(includeJars = false)))
+    assert(shapeFirst.exists(_.endsWith("Positions.scala")), s"shape first: $shapeFirst")
+    assert(codecFirst.exists(_.endsWith("Positions.scala")), s"codec first: $codecFirst")
   }
 end TastyImporterTest
