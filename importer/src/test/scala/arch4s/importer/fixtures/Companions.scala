@@ -11,7 +11,7 @@ enum Status:
   case Open, Closed
 
 class Jobs:
-  val first: Runnable          = new Runnable { def run(): Unit = () }
+  val first: Runnable = new Runnable { def run(): Unit = () }
   val second: java.io.Serializable = new java.io.Serializable {}
 
 class Locals:
