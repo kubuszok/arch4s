@@ -72,6 +72,10 @@ object ArchRule:
             a.violations ++ b.violations,
             a.considered + b.considered
           )
+        ,
+        priority = higherPriority(rule.priority, other.priority),
+        allowEmpty = rule.allowEmpty && other.allowEmpty,
+        name = if rule.name == other.name then rule.name else None
       )
 
     def or(other: ArchRule): ArchRule =
@@ -83,9 +87,23 @@ object ArchRule:
           if !a.hasViolation || !b.hasViolation then
             EvaluationResult(rule.description, Nil, a.considered + b.considered)
           else EvaluationResult(rule.description, a.violations ++ b.violations, a.considered + b.considered)
+        ,
+        priority = higherPriority(rule.priority, other.priority),
+        allowEmpty = rule.allowEmpty && other.allowEmpty,
+        name = if rule.name == other.name then rule.name else None
       )
 
-    def as(newDescription: String): ArchRule = rule.copy(description = newDescription)
+    /** Re-describes the rule; the failure report uses the new description too (the rule's own `ruleDescription` is
+      * fixed when the rule is built).
+      */
+    def as(newDescription: String): ArchRule =
+      rule.copy(
+        description = newDescription,
+        evaluate = types => rule.evaluate(types).copy(ruleDescription = newDescription)
+      )
+
+    private def higherPriority(a: Priority, b: Priority): Priority =
+      if a.rank >= b.rank then a else b
 
     /** Gives the rule a short name, used to identify it in [[ArchRuleSet]] reports. */
     def named(n: String): ArchRule = rule.copy(name = Some(n))

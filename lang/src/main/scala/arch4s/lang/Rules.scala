@@ -39,15 +39,17 @@ object Rules:
             .orElse(Some(ScalaType(dep.target, dep.target.packageName, Set.empty, Nil, Nil, Nil, Nil)))
           def matchesDirective(d: Directive): Boolean =
             targetView.exists(t => d.target.matchesType(t)) && originMatches(cls, dep, d)
+          val edge = (Some(cls.ref), dep.originMember, Some(dep.target), Some(dep.kind))
           if seg.prohibitions.exists(matchesDirective) then
             List(
-              (
-                s"$origin|${dep.target.fullName}|forbidden",
-                Violation(
-                  s"$origin ${dep.kind.describe} ${dep.target.fullName}, which is forbidden (${seg.description})",
-                  dep.pos,
-                  priority
-                )
+              Violation(
+                s"$origin ${dep.kind.describe} ${dep.target.fullName}, which is forbidden (${seg.description})",
+                dep.pos,
+                priority,
+                origin = edge._1,
+                originMember = edge._2,
+                target = edge._3,
+                kind = edge._4
               )
             )
           else if seg.mayOnly
@@ -56,37 +58,40 @@ object Rules:
             && !seg.permissions.exists(matchesDirective)
           then
             List(
-              (
-                s"$origin|${dep.target.fullName}|mayOnly",
-                Violation(
-                  s"$origin ${dep.kind.describe} ${dep.target.fullName}, but ${seg.description} may only access ${seg.permissions.map(_.description).mkString(", ")}",
-                  dep.pos,
-                  priority
-                )
+              Violation(
+                s"$origin ${dep.kind.describe} ${dep.target.fullName}, but ${seg.description} may only access ${seg.permissions.map(_.description).mkString(", ")}",
+                dep.pos,
+                priority,
+                origin = edge._1,
+                originMember = edge._2,
+                target = edge._3,
+                kind = edge._4
               )
             )
           else Nil
         }
-        // reverse dependencies: who accesses this class
+        // reverse dependencies: who accesses this class - one violation per dependency edge,
+        // so every offending member is named
         val rev = model.dependentsOf(cls).flatMap { dependent =>
           if seg.checkReverse && !seg.onlyBeAccessedBy.exists(_.matchesType(dependent)) then
-            val dep = dependent.dependencies.find(_.target == cls.ref)
-            List(
-              (
-                s"${dependent.name}|${cls.name}|accessedBy",
-                Violation(
-                  s"${dependent.name} ${dep.map(_.kind.describe).getOrElse("accesses")} ${cls.name}, but ${seg.description} should only be accessed by ${seg.onlyBeAccessedBy.map(_.description).mkString(", ")}",
-                  dep.flatMap(_.pos),
-                  priority
-                )
+            dependent.dependencies.filter(_.target == cls.ref).map { dep =>
+              val origin = dep.originMember.fold(dependent.name)(m => s"${dependent.name}.$m")
+              Violation(
+                s"$origin ${dep.kind.describe} ${cls.name}, but ${seg.description} should only be accessed by ${seg.onlyBeAccessedBy.map(_.description).mkString(", ")}",
+                dep.pos,
+                priority,
+                origin = Some(dependent.ref),
+                originMember = dep.originMember,
+                target = Some(cls.ref),
+                kind = Some(dep.kind)
               )
-            )
+            }
           else Nil
         }
         fwd ++ rev
       }
     }
-    EvaluationResult(description, violations.distinctBy(_._1).map(_._2), considered)
+    EvaluationResult(description, violations.distinctBy(_.key), considered)
 
   private def originMatches(cls: ScalaType, dep: Dependency, d: Directive): Boolean =
     val kindOk =

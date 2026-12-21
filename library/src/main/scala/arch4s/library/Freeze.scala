@@ -14,9 +14,9 @@ trait ViolationStore:
   */
 object Freeze:
 
-  /** Wraps `rule` so that violations whose key is already in `store` do not fail the check. During evaluation, stored
-    * keys that no longer occur are removed from the store (ArchUnit's `FreezingArchRule` does the same), so a
-    * reintroduced violation is reported as new.
+  /** Wraps `rule` so that violations whose key is already in `store` do not fail the check. Keeps the rule's name,
+    * priority and allowEmpty settings. During evaluation, stored keys that no longer occur are removed from the
+    * store (ArchUnit's `FreezingArchRule` does the same), so a reintroduced violation is reported as new.
     */
   def freeze(rule: ArchRule, store: ViolationStore): ArchRule =
     freeze(rule, store, pruneStale = true)
@@ -37,7 +37,8 @@ object Freeze:
         result.copy(violations = result.violations.filterNot(v => frozen(v.key)))
       ,
       priority = rule.priority,
-      allowEmpty = rule.allowEmpty
+      allowEmpty = rule.allowEmpty,
+      name = rule.name
     )
 
   /** The stored keys that the rule no longer produces on `types` - candidates for removal from the store. */
