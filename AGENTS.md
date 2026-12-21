@@ -86,7 +86,7 @@ example/    arch4s-example    demo app (web/service/infra/domain/legacy packages
   the `.tasty` files (pinned via `scalaVersion`).
 - No per-file license headers (the LICENSE file covers the repo). Package `arch4s.*`
   for library modules (`com.example.*` in example/).
-- The interpolators/`theType[T]` macro live in `lang` itself (Hearth 0.4.6 is
+- The interpolators/`theType[T]` macro live in `lang` itself (Hearth 0.4.7 is
   cross-published for JVM/JS/Native, so `core`/`lang`/`library` stay pure Scala
   with no `scala.quoted` dependency at runtime; only `importer` is JVM-only).
 

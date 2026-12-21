@@ -5,7 +5,7 @@ import kubuszok.sbt.KubuszokPlugin.autoImport._
 // Versions (plain vals in build.sbt work on sbt 2, whose build dialect is Scala 3):
 val scala3 = "3.9.0"
 val munitVersion = "1.3.6"
-val hearthVersion = "0.4.6"
+val hearthVersion = "0.4.7"
 
 val scalas = List(scala3)
 // core/lang/library are pure Scala and build on all platforms. The tasty inspector needs
@@ -69,7 +69,7 @@ lazy val core = (projectMatrix in file("core"))
   )
 
 // The DSL (arch4s.lang) includes the compile-time validated interpolators (pkg"..." etc.) and the
-// theClass[T] macro. Hearth 0.4.6 is cross-published (JVM/JS/Native), so the macros live in lang itself
+// theClass[T] macro. Hearth 0.4.7 is cross-published (JVM/JS/Native), so the macros live in lang itself
 // and expand on every platform - one `import arch4s.lang.*` is the whole DSL.
 lazy val lang = (projectMatrix in file("lang"))
   .someVariations(scalas, platforms)(jvmOnlySources)
