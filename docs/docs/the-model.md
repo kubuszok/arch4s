@@ -31,7 +31,7 @@ val controller = ScalaType(
   TypeRef("com.myapp.web.Controller"),
   "com.myapp.web",
   Set(TypeFlag.Final),
-  List(TypeRef("arch4s.core.publicApi")),
+  List(AnnotationRef(TypeRef("arch4s.core.publicApi"))),
   List(TypeRef("com.myapp.web.Endpoint")),
   List(Member("handle", MemberKind.Method, TypeRef("com.myapp.web.Controller"), "def handle(): Unit")),
   List(
@@ -44,7 +44,7 @@ val model = ScalaTypes(List(endpoint, controller, service, schema))
 
 println(s"packages=${model.packages}")
 println(s"trait=${endpoint.isTrait} final=${controller.isFinal} private=${schema.isPrivate}")
-println(s"annotated=${controller.annotations.map(_.fullName)}")
+println(s"annotated=${controller.annotations.map(_.describe)}")
 println(s"dependentsOfService=${model.dependentsOf(service).map(_.name)}")
 println(s"controllerMethods=${controller.methods.map(_.name)}")
 println(s"depKind=${controller.dependencies.head.kind} originMember=${controller.dependencies.head.originMember}")

@@ -12,10 +12,10 @@ object PublicApi:
   val InternalAnnotation: TypeName = TypeName("arch4s.core.internal")
 
   private def classIs(c: arch4s.core.ScalaType, a: TypeName): Boolean =
-    c.annotations.exists(r => a.matchesFullName(r.fullName))
+    c.annotations.exists(r => a.matchesFullName(r.ref.fullName))
 
   private def memberIs(m: arch4s.core.Member, a: TypeName): Boolean =
-    m.annotations.exists(r => a.matchesFullName(r.fullName))
+    m.annotations.exists(r => a.matchesFullName(r.ref.fullName))
 
   /** Classes or members annotated `@publicApi` must not depend on `@internal` types (the public API must not leak
     * internal types).

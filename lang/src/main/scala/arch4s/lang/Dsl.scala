@@ -154,6 +154,18 @@ object dsl:
   def access(target: TypeSelector)(using s: RuleScope): Unit =
     s.registerAccess(Directive(target, s.currentOriginKinds, s.currentOriginMember))
 
+  /** Access restricted to one target member: `not(access(method"app.mail.Mailer.send"))` - the dotted form targets the
+    * member of that type, a simple name targets that member of any accessed type (ArchUnit's
+    * `callMethod(...)`/`accessField(...)`).
+    */
+  def access(m: MethodName)(using s: RuleScope): Unit =
+    val parts = m.value.split("\\.")
+    val (owner, member) =
+      if parts.length > 1 then (Some(TypeName(parts.dropRight(1).mkString("."))), MethodName(parts.last))
+      else (None, m)
+    val target = owner.fold(TypeSelector.all)(o => TypeSelector.all.in(o))
+    s.registerAccess(Directive(target, s.currentOriginKinds, s.currentOriginMember, targetMember = Some(member)))
+
   def not(body: => Unit)(using s: RuleScope): Unit =
     s.negate(body)
 

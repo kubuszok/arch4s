@@ -22,7 +22,7 @@ class RulesGapsTest extends munit.FunSuite:
       ref,
       pkg,
       Set.empty,
-      List(TypeRef(ann)),
+      List(AnnotationRef(TypeRef(ann))),
       Nil,
       Nil,
       deps.map(t => Dependency(ref, None, TypeRef(t), DepKind.Call)).toList

@@ -79,7 +79,7 @@ private object BodyWalker:
               if s.isClassConstructor then DepKind.Instantiation
               else if s.flags.is(Flags.Method) then DepKind.Call
               else DepKind.FieldAccess
-            add(t, kind, posOf(tree))
+            add(t, kind, posOf(tree), Some(s.name))
           }
 
       /** The type a term symbol belongs to: the symbol itself for module classes (references to an object), otherwise
@@ -126,8 +126,13 @@ private object BodyWalker:
             if ts.exists then termTarget(ts).foreach(t => add(t, DepKind.TypeReference, pos))
           case _ =>
 
-      private def add(target: TypeRef, kind: DepKind, pos: Option[SourcePos]): Unit =
-        if target != origin then deps += Dependency(origin, currentMember, target, kind, pos)
+      private def add(
+          target: TypeRef,
+          kind: DepKind,
+          pos: Option[SourcePos],
+          targetMember: Option[String] = None
+      ): Unit =
+        if target != origin then deps += Dependency(origin, currentMember, target, kind, pos, targetMember)
 
       private def posOf(tree: Tree)(using sourceFile: Option[String]): Option[SourcePos] =
         scala.util.Try {

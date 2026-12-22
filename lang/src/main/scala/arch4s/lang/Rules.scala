@@ -34,16 +34,19 @@ object Rules:
         // forward dependencies
         val fwd = cls.dependencies.flatMap { dep =>
           val origin = dep.originMember.fold(cls.name)(m => s"${cls.name}.$m")
+          val target = dep.targetMember.fold(dep.target.fullName)(m => s"${dep.target.fullName}.$m")
           val targetView = model
             .byFullNameString(dep.target.fullName)
             .orElse(Some(ScalaType(dep.target, dep.target.packageName, Set.empty, Nil, Nil, Nil, Nil)))
           def matchesDirective(d: Directive): Boolean =
-            targetView.exists(t => d.target.matchesType(t)) && originMatches(cls, dep, d)
+            targetView.exists(t => d.target.matchesType(t)) &&
+              d.targetMember.forall(m => dep.targetMember.exists(_ == m.simpleName)) &&
+              originMatches(cls, dep, d)
           val edge = (Some(cls.ref), dep.originMember, Some(dep.target), Some(dep.kind))
           if seg.prohibitions.exists(matchesDirective) then
             List(
               Violation(
-                s"$origin ${dep.kind.describe} ${dep.target.fullName}, which is forbidden (${seg.description})",
+                s"$origin ${dep.kind.describe} $target, which is forbidden (${seg.description})",
                 dep.pos,
                 priority,
                 origin = edge._1,
@@ -59,7 +62,7 @@ object Rules:
           then
             List(
               Violation(
-                s"$origin ${dep.kind.describe} ${dep.target.fullName}, but ${seg.description} may only access ${seg.permissions.map(_.description).mkString(", ")}",
+                s"$origin ${dep.kind.describe} $target, but ${seg.description} may only access ${seg.permissions.map(_.description).mkString(", ")}",
                 dep.pos,
                 priority,
                 origin = edge._1,

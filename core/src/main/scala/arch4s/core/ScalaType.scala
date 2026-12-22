@@ -5,7 +5,7 @@ final case class ScalaType(
     ref: TypeRef,
     packageName: String,
     flags: Set[TypeFlag],
-    annotations: List[TypeRef],
+    annotations: List[AnnotationRef],
     parents: List[TypeRef],
     members: List[Member],
     dependencies: List[Dependency],

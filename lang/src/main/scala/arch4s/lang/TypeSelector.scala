@@ -53,7 +53,10 @@ final case class TypeSelector(predicate: ScalaType => Boolean, description: Stri
     TypeSelector(c => predicate(c) || other.predicate(c), s"$description or ${other.description}")
 
   def annotatedWith(annotation: TypeName): TypeSelector =
-    that(c => c.annotations.exists(a => annotation.matchesFullName(a.fullName)), s"annotated with ${annotation.value}")
+    that(
+      c => c.annotations.exists(a => annotation.matchesFullName(a.ref.fullName)),
+      s"annotated with ${annotation.value}"
+    )
 
   def haveNameMatching(regex: String): TypeSelector =
     that(c => regex.r.findFirstIn(c.name).isDefined, s"have name matching '$regex'")

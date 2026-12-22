@@ -14,7 +14,7 @@ object Modules:
   /** Maps module name (the annotated class's package) to the types of that module. */
   def modulesByAnnotation(model: ScalaTypes, annotation: TypeName): Map[String, List[ScalaType]] =
     val modulePackages = model.types
-      .filter(_.annotations.exists(a => annotation.matchesFullName(a.fullName)))
+      .filter(_.annotations.exists(a => annotation.matchesFullName(a.ref.fullName)))
       .map(_.packageName)
       .distinct
     model.types.groupBy(c => moduleOf(c, modulePackages))

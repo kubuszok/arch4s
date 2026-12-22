@@ -4,10 +4,10 @@ import arch4s.core.*
 import arch4s.lang.Arch4sAssertionError
 
 class PublicApiTest extends munit.FunSuite:
-  private val PublicApiAnn = TypeRef("arch4s.core.publicApi")
-  private val InternalAnn = TypeRef("arch4s.core.internal")
+  private val PublicApiAnn = AnnotationRef(TypeRef("arch4s.core.publicApi"))
+  private val InternalAnn = AnnotationRef(TypeRef("arch4s.core.internal"))
 
-  private def cls(pkg: String, name: String, annotations: List[TypeRef], deps: String*): ScalaType =
+  private def cls(pkg: String, name: String, annotations: List[AnnotationRef], deps: String*): ScalaType =
     val ref = TypeRef(s"$pkg.$name")
     ScalaType(
       ref,
