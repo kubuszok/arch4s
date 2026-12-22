@@ -186,7 +186,7 @@ def cls(name: String, deps: String*): ScalaType =
 
 def annotated(name: String, ann: String, deps: String*): ScalaType =
   val ref = TypeRef(name)
-  ScalaType(ref, ref.packageName, Set.empty, List(TypeRef(ann)), Nil, Nil, deps.map(d => Dependency(ref, None, TypeRef(d), DepKind.Call)).toList)
+  ScalaType(ref, ref.packageName, Set.empty, List(AnnotationRef(TypeRef(ann))), Nil, Nil, deps.map(d => Dependency(ref, None, TypeRef(d), DepKind.Call)).toList)
 
 val model = ScalaTypes(
   List(
@@ -236,7 +236,7 @@ def mod(name: String, dep: String, marker: Boolean): ScalaType =
     ref,
     ref.packageName,
     Set.empty,
-    (if marker then List(TypeRef("com.myapp.Module")) else Nil),
+    (if marker then List(AnnotationRef(TypeRef("com.myapp.Module"))) else Nil),
     Nil,
     Nil,
     List(Dependency(ref, None, TypeRef(dep), DepKind.Call))

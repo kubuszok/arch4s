@@ -56,9 +56,9 @@ class ArchitectureTest extends munit.FunSuite:
 
   test("flags and annotations: @publicApi/@internal, traits, private types, opaque deps") {
     val web = imported.byFullName(typeName"com.example.app.web.WebController").get
-    assert(web.annotations.contains(TypeRef("arch4s.core.publicApi")), s"annotations: ${web.annotations}")
+    assert(web.annotations.exists(_.ref == TypeRef("arch4s.core.publicApi")), s"annotations: ${web.annotations}")
     val repo = imported.byFullName(typeName"com.example.app.infra.db.UserRepository").get
-    assert(repo.annotations.contains(TypeRef("arch4s.core.internal")))
+    assert(repo.annotations.exists(_.ref == TypeRef("arch4s.core.internal")))
     assert(imported.byFullName(typeName"com.example.app.web.WebEndpoint").get.isTrait)
     assert(imported.byFullName(typeName"com.example.app.infra.db.Schema").get.isPrivate)
     // opaque type UserId is recorded under its own name, not dealiased to java.lang.String

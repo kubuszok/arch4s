@@ -137,7 +137,7 @@ val controller = ScalaType(
   TypeRef("com.myapp.web.Controller"),
   "com.myapp.web",
   Set(TypeFlag.Final),
-  List(TypeRef("arch4s.core.publicApi")),
+  List(AnnotationRef(TypeRef("arch4s.core.publicApi"))),
   Nil,
   Nil,
   Nil

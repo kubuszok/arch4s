@@ -93,7 +93,7 @@ class DslGapsTest extends munit.FunSuite:
   }
 
   test("selector predicates: that/annotatedWith/haveNameMatching/withFlag") {
-    val ann = TypeRef("com.myapp.Marker")
+    val ann = AnnotationRef(TypeRef("com.myapp.Marker"))
     val caseCls =
       ScalaType(TypeRef("com.myapp.domain.User"), "com.myapp.domain", Set(TypeFlag.Case), List(ann), Nil, Nil, Nil)
     val plain = cls("com.myapp.domain", "Plain")

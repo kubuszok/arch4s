@@ -11,12 +11,14 @@ import arch4s.core.{MemberKind, MethodName, Package, PackagePattern, ScalaType, 
 final case class Directive(
     target: TypeSelector,
     originKinds: Set[MemberKind] = Set.empty,
-    memberName: Option[MethodName] = None
+    memberName: Option[MethodName] = None,
+    targetMember: Option[MethodName] = None
 ):
   def description: String =
     val kinds = if originKinds.isEmpty then "" else originKinds.map(_.toString.toLowerCase).mkString("/", "/", " ")
     val member = memberName.fold("")(m => s"member '${m.value}' ")
-    s"$member$kinds${target.description}"
+    val tmember = targetMember.fold("")(m => s"${m.value} of ")
+    s"$member$kinds$tmember${target.description}"
 end Directive
 
 /** One segment of a rule: applies to types matching `typeName` and/or `pattern`.

@@ -32,7 +32,7 @@ class TastyImporterTest extends munit.FunSuite:
       s"GammaImpl parents: ${gamma.parents}"
     )
     assert(
-      gamma.annotations.contains(TypeRef("arch4s.importer.fixtures.gamma.marker")),
+      gamma.annotations.exists(_.ref == TypeRef("arch4s.importer.fixtures.gamma.marker")),
       s"GammaImpl annotations: ${gamma.annotations}"
     )
   }
@@ -106,13 +106,13 @@ class TastyImporterTest extends munit.FunSuite:
 
   test("@publicApi/@internal annotations are captured on types") {
     val api = imported.byFullName(TypeName("arch4s.importer.fixtures.pub.ApiService")).get
-    assert(api.annotations.contains(TypeRef("arch4s.core.publicApi")), s"annotations: ${api.annotations}")
+    assert(api.annotations.exists(_.ref == TypeRef("arch4s.core.publicApi")), s"annotations: ${api.annotations}")
     assert(
       api.dependencies.exists(d => d.kind == DepKind.Annotation && d.target.fullName == "arch4s.core.publicApi"),
       s"deps: ${api.dependencies}"
     )
     val secret = imported.byFullName(TypeName("arch4s.importer.fixtures.pub.SecretHelper")).get
-    assert(secret.annotations.contains(TypeRef("arch4s.core.internal")), s"annotations: ${secret.annotations}")
+    assert(secret.annotations.exists(_.ref == TypeRef("arch4s.core.internal")), s"annotations: ${secret.annotations}")
   }
 
   test("generic type references are captured") {
@@ -245,6 +245,28 @@ class TastyImporterTest extends munit.FunSuite:
     val codecFirst = namedPos(TastyImporter.importPaths(codec ++ shape, ImportOptions(includeJars = false)))
     assert(shapeFirst.exists(_.endsWith("Positions.scala")), s"shape first: $shapeFirst")
     assert(codecFirst.exists(_.endsWith("Positions.scala")), s"codec first: $codecFirst")
+  }
+
+  test("dependency edges record the target member") {
+    val signup = imported.byFullName(TypeName("arch4s.importer.fixtures.members.Signup")).get
+    val mailer = "arch4s.importer.fixtures.members.Mailer"
+    val members = signup.dependencies
+      .filter(d => d.target.fullName == mailer && d.originMember.contains("run"))
+      .flatMap(_.targetMember)
+      .distinct
+      .sorted
+    assertEquals(members, List("send", "sendLater"), s"target members: $members")
+  }
+
+  test("annotation arguments are recorded with the annotation") {
+    val api = imported.byFullName(TypeName("arch4s.importer.fixtures.members.Api")).get
+    val a = api.methods.find(_.name == "a").get
+    val b = api.methods.find(_.name == "b").get
+    val depA = a.annotations.find(_.ref.fullName == "scala.deprecated")
+    assert(depA.isDefined, s"a annotations: ${a.annotations}")
+    assertEquals(depA.get.arguments, List(None -> "use b", None -> "1.2"))
+    val depB = b.annotations.find(_.ref.fullName == "scala.deprecated")
+    assert(depB.isDefined && depB.get.arguments.isEmpty, s"b annotations: ${b.annotations}")
   }
 
   test("importSystemProperty and importJavaClassPath accept ImportOptions") {

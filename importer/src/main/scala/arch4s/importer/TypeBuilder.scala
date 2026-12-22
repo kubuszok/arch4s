@@ -49,6 +49,7 @@ private object TypeBuilder:
     sym.annotations.foreach { a =>
       classRefOfType(a.tpe).foreach(t => deps += Dependency(ref, None, t, DepKind.Annotation, treePos(a)))
     }
+    val classAnnotations = sym.annotations.flatMap(annotationRef)
 
     // walk the body to find member-level dependencies
     BodyWalker.walk(cd, ref, deps, sourceFile)
@@ -57,10 +58,10 @@ private object TypeBuilder:
       ref = ref,
       packageName = packageOf(sym),
       flags = classFlags(sym),
-      annotations = sym.annotations.flatMap(a => classRefOfType(a.tpe)).distinct,
+      annotations = classAnnotations.distinctBy(_.ref),
       parents = cd.parents.flatMap(parentClassRef).distinct,
       members = collectMembers(sym, ref),
-      dependencies = deps.distinctBy(d => (d.origin, d.originMember, d.target, d.kind)).toList,
+      dependencies = deps.distinctBy(d => (d.origin, d.originMember, d.target, d.kind, d.targetMember)).toList,
       pos = symbolPos(sym)
     )
 
@@ -190,12 +191,43 @@ private object TypeBuilder:
         parameterTypes = parameterTypes,
         flags = memberFlags(s.flags),
         annotations = s.annotations
-          .flatMap(a => classRefOfType(a.tpe))
-          .filterNot(r => r.fullName == "scala.throws" || r.fullName == "scala.annotation.throws"),
+          .flatMap(annotationRef)
+          .filterNot(a => a.ref.fullName == "scala.throws" || a.ref.fullName == "scala.annotation.throws"),
         throwsClause = s.annotations.flatMap(a => throwsOf(a.tpe)),
         pos = symbolPos(s)
       )
     }
+
+  /** Builds an [[AnnotationRef]] from an annotation tree: the annotation's type plus its constant arguments as (name,
+    * text) pairs (named arguments carry their name; everything is rendered as source text).
+    */
+  private def annotationRef(using q: Quotes)(tree: q.reflect.Tree): Option[AnnotationRef] =
+    import q.reflect.*
+    import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
+    val tpe = tree match
+      case t: Term => t.tpe
+      case _       => return None
+    classRefOfType(tpe).map { ref =>
+      val args = tree match
+        case Apply(_, args) =>
+          args.map(argText).filterNot((_, text) => text.contains("$lessinit$greater$default$"))
+        case _ => Nil
+      AnnotationRef(ref, args)
+    }
+
+  private def argText(using q: Quotes)(tree: q.reflect.Tree): (Option[String], String) =
+    import q.reflect.*
+    tree match
+      case NamedArg(name, arg) => Some(name) -> constText(arg)
+      case arg                 => None -> constText(arg)
+
+  private def constText(using q: Quotes)(tree: q.reflect.Tree): String =
+    import q.reflect.*
+    tree match
+      case Literal(c)      => String.valueOf(c.value)
+      case Typed(arg, _)   => constText(arg)
+      case Select(qual, _) => s"${constText(qual)}.${tree.symbol.name}"
+      case _               => tree.show
 
   /** The `@throws` annotation lives at `scala.throws` in Scala 3 (older alias: `scala.annotation.throws`). */
   private def isThrowsAnnotation(using q: Quotes)(tycon: q.reflect.TypeRepr): Boolean =
