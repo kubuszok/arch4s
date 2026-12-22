@@ -112,6 +112,50 @@ println(s"typeCycles=${Slices.noTypeCycles().checkEither(cyclic).swap.toOption.m
 `Slices.noPackageCycles(pattern)` reports one concrete cycle per cyclic group (e.g. `a -> b -> a`);
 `Slices.noTypeCycles(packagePattern)` does the same at type level.
 
+With one package per feature, a cycle between two features often runs through *different sub-packages* and is
+invisible to the per-package rule. `Slices.noCycles("app.(*)..")` groups sub-packages into feature slices
+(ArchUnit's `slices().matching("app.(*)..")`) — `app.orders.services` and `app.orders.domain` both belong to the
+slice `app.orders` — and reports cycles between slices. `Slices.noCyclesBy(description)(pkg => Option[String])`
+covers any other grouping:
+
+```scala
+//> using scala 3.9.0
+//> using dep com.kubuszok::arch4s-lang:{{ arch4s_version() }}
+//> using dep com.kubuszok::arch4s-library:{{ arch4s_version() }}
+
+import arch4s.core.*
+import arch4s.lang.*
+import arch4s.library.Slices
+
+def cls(name: String, deps: String*): ScalaType =
+  val ref = TypeRef(name)
+  ScalaType(
+    ref,
+    ref.packageName,
+    Set.empty,
+    Nil,
+    Nil,
+    Nil,
+    deps.map(d => Dependency(ref, None, TypeRef(d), DepKind.Call)).toList
+  )
+
+// orders and users use each other through different sub-packages: no per-package cycle, one slice cycle
+val model = ScalaTypes(
+  List(
+    cls("app.orders.services.Checkout", "app.users.domain.User"),
+    cls("app.users.domain.User"),
+    cls("app.users.services.Profile", "app.orders.domain.Order"),
+    cls("app.orders.domain.Order")
+  )
+)
+
+println(s"perPackage=${Slices.noPackageCycles(pkg"app..").checkEither(model).isRight}")
+println(s"slices=${Slices.noCycles("app.(*)..").checkEither(model).swap.toOption.map(_.violations.size)}")
+// expected output:
+// perPackage=true
+// slices=Some(1)
+```
+
 ## PlantUML-style diagrams
 
 ```scala
@@ -306,3 +350,46 @@ println("frozen=OK")
 `Freeze.writeStore(rule, types, store)` (re)generates the store. `ViolationStore` is a two-method trait
 (`load`/`save` of violation keys); `TextFileViolationStore(path)` (JVM, uses `java.nio.file`) is the built-in
 text-file implementation, ArchUnit's `TextFileBasedViolationStore` equivalent.
+
+Like ArchUnit's `FreezingArchRule`, `freeze` **drops stored violations that no longer occur**, so a fixed violation
+that comes back fails again. Violations are keyed by the dependency edge (`origin|member|target|kind`), not by the
+rule's wording, so rewording a rule does not resurrect frozen violations. In CI, where the check must not mutate
+the store, use `Freeze.freeze(rule, store, pruneStale = false)`, and `Freeze.staleViolations(rule, types, store)`
+to list stored keys the rule no longer produces:
+
+```scala
+//> using scala 3.9.0
+//> using dep com.kubuszok::arch4s-lang:{{ arch4s_version() }}
+//> using dep com.kubuszok::arch4s-library:{{ arch4s_version() }}
+
+import arch4s.core.*
+import arch4s.lang.*
+import arch4s.library.{Freeze, ViolationStore}
+
+def cls(name: String, deps: String*): ScalaType =
+  val ref = TypeRef(name)
+  ScalaType(ref, ref.packageName, Set.empty, Nil, Nil, Nil, deps.map(d => Dependency(ref, None, TypeRef(d), DepKind.Call)).toList)
+
+class MemStore(var keys: Set[String]) extends ViolationStore:
+  def load(): Set[String] = keys
+  def save(k: Set[String]): Unit = keys = k
+
+val rule = types.should:
+  in(pkg"com.myapp..web"):
+    not(access(types in pkg"com.myapp..infra"))
+
+val broken = ScalaTypes(List(cls("com.myapp.web.Controller", "com.myapp.infra.Db"), cls("com.myapp.infra.Db")))
+val fixed = ScalaTypes(List(cls("com.myapp.web.Controller"), cls("com.myapp.infra.Db")))
+val store = MemStore(Set.empty)
+
+Freeze.writeStore(rule, broken, store)
+val frozen = Freeze.freeze(rule, store)
+println(s"tolerated=${frozen.checkEither(broken).isRight}")
+frozen.check(fixed) // the violation is gone: the store is pruned
+println(s"pruned=${store.load().isEmpty}")
+println(s"returns=${frozen.checkEither(broken).isLeft}") // reintroduced: fails again
+// expected output:
+// tolerated=true
+// pruned=true
+// returns=true
+```

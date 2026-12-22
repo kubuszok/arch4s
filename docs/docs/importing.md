@@ -30,6 +30,9 @@ println(s"fromProperty=${fromProperty.types.size}")
 // expected output:
 // fromProperty=0
 
+// every entry point takes ImportOptions (default: ImportOptions()) - here: skip jars
+val noJars = TastyImporter.importSystemProperty("arch4s.tastyClasspath", ImportOptions.doNotIncludeJars)
+
 // from an explicit classpath string, or from paths (dirs are searched recursively, jars too)
 val options = ImportOptions(onlyPackages = Some(pkg"com.myapp.."))
 val filtered = options.apply(fromProperty)
@@ -48,7 +51,9 @@ import arch4s.lang.*
 import java.nio.file.Path
 
 val a = TastyImporter.importSystemProperty() // default property: arch4s.tastyClasspath
+val a2 = TastyImporter.importSystemProperty("arch4s.tastyClasspath", ImportOptions.doNotIncludeJars)
 val b = TastyImporter.importClasspath(System.getProperty("java.class.path"))
+val b2 = TastyImporter.importJavaClassPath(ImportOptions.doNotIncludeJars) // same, from java.class.path
 val c = TastyImporter.importPaths(Seq(Path.of("target/scala-3.9.0/classes")))
 val d = TastyImporter.importPaths(
   Seq(Path.of("target/scala-3.9.0/classes"), Path.of("some-dependency.jar")),
@@ -73,11 +78,16 @@ cover types coming from jars.
 
 ## What gets captured
 
-For every class/trait/object in the tasty files: flags (incl. `private[db]` as `Private`), annotations (e.g.
-`@publicApi`/`@internal` from `arch4s-core`), parents, members (methods, **extension methods**, constructors,
-vals/vars — with parameters, return types, givens, `inline` flag), and outgoing dependency edges attributed to the
-enclosing member with `DepKind` (`Inheritance`, `TypeReference`, `Call`, `FieldAccess`, `Instantiation`,
-`Annotation`, `InstanceOf`) and `file:line`. Opaque types keep their own name (`com.example.Ids.UserId`), they are
-not dealiased to the underlying class.
+For every class/trait/object in the tasty files: flags (incl. `private[db]` as `Private`), annotations with their
+constant arguments (`AnnotationRef`, e.g. `@publicApi`/`@internal` from `arch4s-core`), parents, members (methods,
+**extension methods**, constructors, vals/vars — with parameters, return types, givens, `inline` flag), and
+outgoing dependency edges attributed to the enclosing member with `DepKind` (`Inheritance`, `TypeReference`, `Call`,
+`FieldAccess`, `Instantiation`, `Annotation`, `InstanceOf`), the called/accessed member on call and field-access
+edges (`Dependency.targetMember`), and `file:line`. Opaque types keep their own name (`com.example.Ids.UserId`),
+they are not dealiased to the underlying class. A class and its companion object are merged into one entry, and
+top-level definitions are named as written in the source (`app.domain.UserId`, not `app.domain.<file>$package.UserId`)
+— the synthetic per-file package object is not part of the model. Dependency targets are always types: packages,
+`<root>` and `<special-ops>` are never recorded as targets, and synthetic members (case-class `copy`/accessors,
+`writeReplace`, ...) do not add duplicate edges.
 
 The inspector must run with the same Scala 3 version that produced the tasty files (arch4s pins 3.9.0).
