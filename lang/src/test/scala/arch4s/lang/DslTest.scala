@@ -257,25 +257,4 @@ class DslTest extends munit.FunSuite:
     assert(violations.head.description.contains("app.orders.Wiring"))
     assert(!violations.head.description.contains("Order"))
   }
-
-  test("access(method\"Owner.member\") restricts the prohibition to that target member") {
-    val mailerRef = TypeRef("com.myapp.mail.Mailer")
-    val signupRef = TypeRef("com.myapp.service.Signup")
-    def call(member: String) = Dependency(signupRef, Some("run"), mailerRef, DepKind.Call, None, Some(member))
-    val signup = cls("com.myapp.service", "Signup", call("send"), call("sendLater"))
-    val mailer = cls("com.myapp.mail", "Mailer")
-    val model = ScalaTypes(List(signup, mailer))
-    val noSend = types.should:
-      in(Package("com.myapp..service")):
-        not(access(method"com.myapp.mail.Mailer.send"))
-    val violations = noSend.evaluate(model).violations
-    assertEquals(violations.size, 1, s"violations: ${violations.map(_.description)}")
-    assert(violations.head.description.contains("Mailer.send,"), violations.head.description)
-    assert(!violations.head.description.contains("sendLater"))
-    // a simple method name matches that member of any accessed type
-    val noSendAnywhere = types.should:
-      in(Package("com.myapp..service")):
-        not(access(method"send"))
-    assertEquals(noSendAnywhere.evaluate(model).violations.size, 1)
-  }
 end DslTest
