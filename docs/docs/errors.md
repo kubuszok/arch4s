@@ -46,7 +46,11 @@ rule.checkEither(model) match
 ```
 
 A `Violation` carries a description, an optional `SourcePos` (present when the model was imported from tasty),
-and a `Priority`. `EvaluationResult` additionally reports `considered` — how many types the rule applied to. A
+a `Priority`, and — for rules built with the DSL — the dependency edge that caused it: `origin`, `originMember`,
+`target`, `kind`. `Violation.key` uses those when present (position-independent `origin|member|target|kind`), so
+tooling (accepted-exceptions lists, `Freeze`) can key on structure instead of matching message text; otherwise it
+falls back to the description. `EvaluationResult` additionally reports `considered` — how many types the rule
+applied to. A
 rule that matched **zero** types fails `check` (ArchUnit's empty-should protection), unless you opt out with
 `.allowEmptyShould`:
 

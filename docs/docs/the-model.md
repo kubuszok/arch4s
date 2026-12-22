@@ -8,8 +8,9 @@ public and the rule engine works on any `ScalaTypes` you construct.
 ScalaTypes                     the whole model: a list of ScalaType + package-level helpers
 └── ScalaType                  one class/trait/object: ref, package, flags, annotations, parents, members, dependencies
     ├── TypeRef                a lightweight reference by fully qualified name
+    ├── AnnotationRef          an annotation with its constant arguments: ref + List[(Option[String], String)]
     ├── Member                 a method / extension / constructor / val / var with kind, flags, signature
-    └── Dependency             a directed edge: origin (+ optional member) -> target, with a DepKind
+    └── Dependency             a directed edge: origin (+ optional member) -> target (+ optional member), with a DepKind
 ```
 
 ```scala
@@ -65,8 +66,14 @@ println(s"depKind=${controller.dependencies.head.kind} originMember=${controller
 - `MemberKind`: `Constructor, Method, Extension, Val, Var, TypeMember` — extension methods are first-class
   members (`MemberKind.Extension`), as are `inline def`s (`MemberFlag.Inline`), givens, parameters and return
   types (`Member.parameterTypes` / `returnType`).
+- `MemberFlag` also has `Synthetic` for compiler-generated members that are still listed (e.g. the super accessor
+  of an `abstract override` member, which also carries `Override` + `Abstract`).
 - `DepKind`: `Inheritance, TypeReference, Call, FieldAccess, Instantiation, Annotation, InstanceOf`, each with
   a verb phrase (`describe`) used in violation messages.
+- `Dependency.targetMember` names the called method / accessed field on a `Call`/`FieldAccess` edge (e.g.
+  `send` in `mailer.send(...)`) — the basis for `access(method"Owner.member")` rules.
+- `AnnotationRef(ref, arguments)` keeps an annotation's constant arguments: `@deprecated("use b", "1.2")` is
+  `AnnotationRef(TypeRef("scala.deprecated"), List(None -> "use b", None -> "1.2"))`.
 - Every `Dependency` and `Member` can carry a `SourcePos(file, line)` — that's what makes violation reports
   point at real code.
 
@@ -75,6 +82,8 @@ println(s"depKind=${controller.dependencies.head.kind} originMember=${controller
 Names in the public API are **opaque validated types**, not raw strings:
 
 - `Package` — a package *pattern* (`com.myapp..web`, `..` = wildcard), matched by `PackagePattern`;
+- `ExactPackage` — a pattern for *exact* matching, built with `exactly(pkg"com.myapp.orders")`: matches only
+  `com.myapp.orders`, not `com.myapp.orders.domain` (`PackagePattern.matchesExactly`);
 - `TypeName` — a full type name with optional generic arguments (`com.myapp.Foo`,
   `scala.collection.immutable.List[scala.Int]`); in the dependency model it addresses the *erased* type;
 - `MethodName` — `bar` or `com.myapp.Foo.bar`.

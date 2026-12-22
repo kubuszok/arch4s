@@ -7,8 +7,9 @@ import arch4s.lang.*
 ```
 
 It brings the rule roots (`types`, `noTypes`, `theType[T]`, `priority(...)`), the verbs used inside a `should`
-block (`in`, `access`, `not`, `onlyBeAccessedBy`, `methods`, `fields`, `members`, `codeUnits`, `method`), the
-selectors (`types in ...`, `that`, `and`, `or`, `annotatedWith`, `haveNameMatching`, `withFlag`) and the
+block (`in`, `access`, `not`, `onlyAccess`, `onlyBeAccessedBy`, `methods`, `fields`, `members`, `codeUnits`,
+`method`, `exactly`), the selectors (`types in ...`, `that`, `and`, `or`, `annotatedWith`, `haveNameMatching`,
+`withFlag`) and the
 compile-time validated name literals `pkg"..."`, `theType"..."`, `typeName"..."`, `method"..."`.
 
 All name literals are **validated at compile time** (macros built on [Hearth](https://github.com/kubuszok/hearth),
@@ -27,15 +28,23 @@ val rule = types.should:
 
 - `types.should: ...` — every type matching the segments must satisfy the directives.
 - `noTypes.should: ...` — inverted: `access(...)` becomes a prohibition (ArchUnit's `noTypes()`).
-- Segments: `in(pkg"...")` (package pattern, `..` = wildcard), `in(typeName"...")` / `in(theType"...")` /
-  `in(theType[Foo])` (one exact type). Directives can also be given at the root, without any `in(...)`.
+- Segments: `in(pkg"...")` (package pattern, `..` = wildcard), `in(exactly(pkg"..."))` (only that one package,
+  without its sub-packages), `in(typeName"...")` / `in(theType"...")` / `in(theType[Foo])` (one exact type),
+  `in(selector)` (any `TypeSelector`, e.g. `(types in pkg"app..").haveNameMatching("Repository$")`). Directives can
+  also be given at the root, without any `in(...)`.
 - Directives inside a segment:
   - `access(selector)` — allowed dependency target (makes the segment "may only access" — intra-package
     dependencies are always allowed, and so are dependencies to types outside the imported model unless
     prohibited);
+  - `onlyAccess(selector, ...)` — like `access(...)` as an allow-list, but also checks targets *outside* the
+    imported model (ArchUnit's `onlyDependOnClassesThat`): `in(pkg"app.domain"): onlyAccess(types in pkg"java..",
+    types in pkg"scala..")` fails on a database driver or a JSON library;
   - `not(access(selector))` — forbidden dependency target (prohibitions also match external libraries);
+  - `access(method"Owner.member")` / `not(access(method"..."))` — restrict the directive to one target member (a
+    called method or accessed field; the importer records it as `Dependency.targetMember`). A simple
+    `method"send"` matches that member of any accessed type;
   - `onlyBeAccessedBy(selector, ...)` — reverse check: every dependent of a matching type must match one of the
-    selectors.
+    selectors (one violation per accessing member).
 
 The snippet below runs a "may only" rule (web may only access service) against a hand-built model:
 
@@ -168,6 +177,76 @@ println(s"or=${names(web.and(web.withFlag(TypeFlag.Trait)).or(types in pkg"com.m
 // trait=List(Endpoint)
 // name=List(Controller)
 // or=List(Endpoint, Service)
+```
+
+## Selectors as rule subjects, `exactly`, `onlyAccess`, target members
+
+A `TypeSelector` is also a rule root — `(types in pkg"app..").haveNameMatching("Repository$").should: ...` — and
+`in(selector)` takes one as a segment (ArchUnit's `classes().that()...should()`). The selector shorthands
+`haveNameMatching` / `annotatedWith` / `withFlag` are also available directly on `types`. New verbs: `exactly(...)`
+matches only the one package, `onlyAccess(...)` is an allow-list that also covers external targets, and
+`access(method"Owner.member")` restricts a directive to one called/accessed member:
+
+```scala
+//> using scala 3.9.0
+//> using dep com.kubuszok::arch4s-lang:{{ arch4s_version() }}
+
+import arch4s.core.*
+import arch4s.lang.*
+
+def cls(name: String, deps: Dependency*): ScalaType =
+  val ref = TypeRef(name)
+  ScalaType(ref, ref.packageName, Set.empty, Nil, Nil, Nil, deps.toList)
+
+val repoRef = TypeRef("com.myapp.repo.UserRepository")
+val webRef = TypeRef("com.myapp.web.WebController")
+val mailerRef = TypeRef("com.myapp.mail.Mailer")
+
+val model = ScalaTypes(
+  List(
+    cls("com.myapp.repo.UserRepository", Dependency(repoRef, Some("load"), TypeRef("com.myapp.infra.db.Db"), DepKind.Call)),
+    cls(
+      "com.myapp.web.WebController",
+      Dependency(webRef, Some("run"), mailerRef, DepKind.Call, None, Some("send")),
+      Dependency(webRef, Some("run"), mailerRef, DepKind.Call, None, Some("sendLater")),
+      Dependency(webRef, None, TypeRef("io.circe.Encoder"), DepKind.TypeReference)
+    ),
+    cls("com.myapp.infra.db.Db"),
+    cls("com.myapp.mail.Mailer")
+  )
+)
+
+// a selector as the rule's subject: only *Repository types are checked
+val repos = (types in pkg"com.myapp..").haveNameMatching("Repository$")
+val repoRule = repos.should:
+  not(access(types in pkg"com.myapp..infra"))
+println(s"selectorSubject=${repoRule.checkEither(model).swap.toOption.map(_.violations.size)}")
+
+// exactly() matches only app.orders, not app.orders.domain
+val wiring = cls("app.orders.Wiring", Dependency(TypeRef("app.orders.Wiring"), Some("run"), TypeRef("app.infra.Db"), DepKind.Call))
+val order = cls("app.orders.domain.Order", Dependency(TypeRef("app.orders.domain.Order"), Some("run"), TypeRef("app.infra.Db"), DepKind.Call))
+val exactModel = ScalaTypes(List(wiring, order, cls("app.infra.Db")))
+val exactRule = types.should:
+  in(exactly(pkg"app.orders")):
+    not(access(types in pkg"app..infra"))
+println(s"exactly=${exactRule.evaluate(exactModel).violations.map(_.description.contains("app.orders.Wiring"))}")
+
+// onlyAccess also flags targets outside the imported model (here: io.circe.Encoder)
+val onlyJdk = types.should:
+  in(pkg"com.myapp..web"):
+    onlyAccess(types in pkg"java..", types in pkg"com.myapp..")
+println(s"onlyAccess=${onlyJdk.evaluate(model).violations.map(_.description.contains("io.circe.Encoder"))}")
+
+// access(method"Owner.member") restricts the prohibition to that target member
+val noSend = types.should:
+  in(pkg"com.myapp..web"):
+    not(access(method"com.myapp.mail.Mailer.send"))
+println(s"targetMember=${noSend.evaluate(model).violations.size}")
+// expected output:
+// selectorSubject=Some(1)
+// exactly=List(true)
+// onlyAccess=List(true)
+// targetMember=1
 ```
 
 ## Restricting the origin: methods, fields, members, one method
@@ -377,6 +456,8 @@ suite.checkAllEither(model) match
 
 `priority(Priority.HIGH).types.should: ...` sets a rule priority (higher priority violations are listed first in
 reports), and `.allowEmptyShould` permits a rule that matched no types (ArchUnit's `AllowEmptyShould`).
+`.as("...")` re-describes a rule — including its failure report header — and `rule.and(other)` / `rule.or(other)`
+keep the combined rules' settings (higher priority wins, `allowEmpty` only if both sides allow it, a shared name).
 
 ## Compile-time validated names
 
