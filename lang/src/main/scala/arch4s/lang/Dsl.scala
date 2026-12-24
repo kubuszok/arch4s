@@ -243,18 +243,18 @@ object dsl:
   // `package"..."`/`class"..."` are not possible - `package` and `class` are Scala keywords and cannot be
   // interpolator names - hence `pkg"..."`/`theType"..."`.
 
-  extension (sc: StringContext)
+  extension (inline sc: StringContext)
     /** `pkg"com.myapp..web"` - a validated [[Package]] pattern; '..' is the wildcard. Compile error if malformed. */
-    inline def pkg(args: Any*): Package = ${ DslMacros.pkgImpl('sc, 'args) }
+    inline def pkg(args: Any*): Package = ${ DslMacros.pkgImpl('sc) }
 
     /** `theType"com.myapp.Foo"` - a validated [[TypeRoot]], same as `theType[Foo]`. Compile error if malformed. */
-    inline def theType(args: Any*): TypeRoot = ${ DslMacros.theClassLiteralImpl('sc, 'args) }
+    inline def theType(args: Any*): TypeRoot = ${ DslMacros.theClassLiteralImpl('sc) }
 
     /** `typeName"com.myapp.Foo"` - a validated [[TypeName]] (generic args allowed). Compile error if malformed. */
-    inline def typeName(args: Any*): TypeName = ${ DslMacros.typeNameImpl('sc, 'args) }
+    inline def typeName(args: Any*): TypeName = ${ DslMacros.typeNameImpl('sc) }
 
     /** `method"com.myapp.Foo.bar"` - a validated [[MethodName]]. Compile error if malformed. */
-    inline def method(args: Any*): MethodName = ${ DslMacros.methodImpl('sc, 'args) }
+    inline def method(args: Any*): MethodName = ${ DslMacros.methodImpl('sc) }
 
 end dsl
 

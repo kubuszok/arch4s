@@ -5,7 +5,7 @@ import kubuszok.sbt.KubuszokPlugin.autoImport._
 // Versions (plain vals in build.sbt work on sbt 2, whose build dialect is Scala 3):
 val scala3 = "3.9.0"
 val munitVersion = "1.3.6"
-val hearthVersion = "0.4.7"
+val hearthVersion = "0.4.7-41-gf5ae3e2a-SNAPSHOT"
 
 val scalas = List(scala3)
 // core/lang/library are pure Scala and build on all platforms. The tasty inspector needs
@@ -79,7 +79,9 @@ lazy val lang = (projectMatrix in file("lang"))
     name := "arch4s-lang",
     moduleName := "arch4s-lang",
     description := "Architecture rule engine and DSL for arch4s, incl. compile-time validated name interpolators (Hearth-based)",
-    libraryDependencies += "com.kubuszok" %% "hearth" % hearthVersion
+    libraryDependencies += "com.kubuszok" %% "hearth" % hearthVersion,
+    // Expr.quote/Expr.splice in the macros are rewritten by Hearth's cross-quotes compiler plugin.
+    libraryDependencies += compilerPlugin("com.kubuszok" %% "hearth-cross-quotes" % hearthVersion)
   )
   .dependsOn(core)
 

@@ -5,6 +5,15 @@ import arch4s.lang.*
 object Ids:
   opaque type UserId = String
 
+object Shapes:
+  trait Left
+  trait Right
+  type Alias = java.util.ArrayList[Int]
+  class Outer:
+    class Inner
+  object Holder:
+    class Nested
+
 class TheClassMacroTest extends munit.FunSuite:
 
   test("theType[T] computes the model name at compile time - no ClassTag needed") {
@@ -13,6 +22,15 @@ class TheClassMacroTest extends munit.FunSuite:
     assertEquals(theType[Array[String]].typeName.value, "scala.Array")
     assertEquals(theType[Ids.type].typeName.value, "scratch.Ids")
     assertEquals(theType[List[Int]].typeName.value, "scala.collection.immutable.List")
+  }
+
+  test("theType[T] dealiases type aliases, takes the left part of an intersection and names nested classes") {
+    assertEquals(theType[Shapes.Alias].typeName.value, "java.util.ArrayList")
+    assertEquals(theType[Shapes.Left & Shapes.Right].typeName.value, "scratch.Shapes.Left")
+    assertEquals(theType[Shapes.Holder.Nested].typeName.value, "scratch.Shapes.Holder.Nested")
+    val outer = new Shapes.Outer
+    assertEquals(theType[outer.Inner].typeName.value, "scratch.Shapes.Outer.Inner")
+    assertEquals(theType[Shapes.Holder.type].typeName.value, "scratch.Shapes.Holder")
   }
 
   test("theType[T] keeps opaque types' own name (ClassTag would erase them)") {
