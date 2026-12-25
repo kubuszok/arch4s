@@ -61,8 +61,21 @@ private[arch4s] trait DslMacrosImpl { this: MacroCommons =>
 
   /** The dependency-model name of a type whose class is known at compile time (applied types erase their arguments,
     * like the model does), or None for abstract types - those take the runtime `TypeName` fallback.
+    *
+    * The model names a type by its class symbol (`com.example.Outer.Inner` also for a path-dependent `outer.Inner`). An
+    * intersection has no single class; the model records each component separately, so it takes the first one. A union
+    * takes the first class (in the linearization of its first member) that every member extends.
     */
-  protected def staticModelName[T: Type]: Option[String]
+  protected def staticModelName[T: Type]: Option[String] =
+    (Type.intersectionMembers[T], Type.unionMembers[T]) match {
+      case (Some(first :: _), _) =>
+        import first.Underlying as First
+        staticModelName[First]
+      case (_, Some(members)) =>
+        val baseClassNames = members.map(member => member.Underlying.asUntyped.baseClasses.flatMap(_.symbolFullName))
+        baseClassNames.headOption.flatMap(_.find(name => baseClassNames.forall(_.contains(name))))
+      case _ => Type.symbolFullName[T]
+    }
 
   // `args` needs no separate check: a single-part StringContext implies zero interpolation arguments
   private def checked(
@@ -88,42 +101,7 @@ private[arch4s] trait DslMacrosImpl { this: MacroCommons =>
   }
 }
 
-final private[arch4s] class DslMacros(q: Quotes) extends hearth.MacroCommonsScala3(using q), DslMacrosImpl:
-  import quotes.reflect.*
-
-  // The model names a type by its class symbol's full name, so this stays on symbols: Hearth's `Type.fqcn` is
-  // print-based (a path-dependent `outer.Inner` prints as `outer.Inner`, not `com.example.Outer.Inner`), and it has no
-  // public API for the components of an intersection type.
-  override protected def staticModelName[T: Type]: Option[String] = modelNameOf(TypeRepr.of[T])
-
-  private def modelNameOf(tpe0: TypeRepr): Option[String] =
-    tpe0 match
-      // an intersection has no single class; the model records each component separately, so take the left one
-      case AndType(l, _) => return modelNameOf(l)
-      case _             =>
-    val sym0 = tpe0.typeSymbol
-    // check Opaque BEFORE dealias: dealiasing would erase the opaque type to its underlying class
-    if sym0.exists && sym0.flags.is(Flags.Opaque) then Some(normalizeOpaque(sym0.fullName))
-    else
-      val tpe = tpe0.dealias
-      val sym = tpe.typeSymbol
-      // a type parameter (or another symbol without a runtime class) must take the runtime TypeName fallback
-      if sym.exists && sym.flags.is(Flags.Param) then None
-      else if sym.exists && sym.flags.is(Flags.Module) then Some(normalizeModule(sym.fullName))
-      else tpe.classSymbol.filter(_.exists).map(s => normalizeModule(s.fullName))
-
-  /** `com.example.Outer$Inner$` -> `com.example.Outer.Inner` (same normalization as the importer's). */
-  private def normalizeModule(fullName: String): String =
-    val noModule = if fullName.endsWith("$") then fullName.dropRight(1) else fullName
-    var out = noModule.replace("$.", ".").replace('$', '.')
-    while out.contains("..") do out = out.replace("..", ".")
-    out
-
-  /** Opaque types owned by a module have names like `com.example.Ids$.UserId`; tasty-style is `com.example.Ids.UserId`.
-    */
-  private def normalizeOpaque(fullName: String): String =
-    normalizeModule(fullName.replace("$.", "."))
-end DslMacros
+final private[arch4s] class DslMacros(q: Quotes) extends hearth.MacroCommonsScala3(using q), DslMacrosImpl
 
 private[arch4s] object DslMacros:
   def pkgImpl(sc: scala.quoted.Expr[StringContext])(using q: Quotes): scala.quoted.Expr[arch4s.core.Package] =
