@@ -64,6 +64,28 @@ class Arch4sRunner(runner: Runner)(arch4sVersion: String, zensicalExtra: Map[Str
       )
   }
 
+  // Snippets resolve Hearth through arch4s; while arch4s depends on a Hearth snapshot, Maven Central does not have it.
+  private val snapshotRepo = "https://central.sonatype.com/repository/maven-snapshots"
+
+  val addSnapshotRepo: Snippet.Content => Snippet.Content = {
+    case Snippet.Content.Single(content) =>
+      Snippet.Content.Single(
+        if content.contains("//> using repository") then content
+        else content.replaceFirst("(//> using scala [^\n]*\n)", s"$$1//> using repository $snapshotRepo\n")
+      )
+    case Snippet.Content.Multiple(files) =>
+      Snippet.Content.Multiple(
+        if files.values.exists(_.content.contains("//> using repository")) then files
+        else {
+          val (fileName, Snippet.Content.Single(content0)) = files.head
+          val content1: Snippet.Content.Single = Snippet.Content.Single(
+            content0.replaceFirst("(//> using scala [^\n]*\n)", s"$$1//> using repository $snapshotRepo\n")
+          )
+          ListMap(fileName -> content1) ++ files.tail
+        }
+      )
+  }
+
   export runner.{docsDir, filter, tmpDir}
 
   extension (snippet: Snippet) def howToRun: Runner.Strategy = runner.howToRun(snippet)
@@ -71,7 +93,7 @@ class Arch4sRunner(runner: Runner)(arch4sVersion: String, zensicalExtra: Map[Str
   extension (snippet: Snippet)
     def adjusted: Snippet =
       // interpolate templates before Default adjustments
-      runner.adjusted(snippet.copy(content = interpolateTemplates(snippet.content)))
+      runner.adjusted(snippet.copy(content = addSnapshotRepo(interpolateTemplates(snippet.content))))
 
   extension (snippets: List[Snippet]) def adjusted: List[Snippet] = runner.adjusted(snippets)
 }
