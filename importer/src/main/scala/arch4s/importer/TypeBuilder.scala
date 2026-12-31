@@ -17,25 +17,22 @@ private[importer] object Names:
     val noPackageObject = noModule.replaceAll("\\.[^.]*\\$package\\$?(?=\\.|$)", "")
     var out = noPackageObject.replace("$.", ".").replace('$', '.')
     while out.contains("..") do out = out.replace("..", ".")
-    out
+    // the compiler's internal class for varargs; the method body sees a Seq
+    if out == "scala.<repeated>" then "scala.collection.immutable.Seq" else out
 
   /** Normalizes a type as printed by `TypeRepr.show` (member signatures, return/parameter types) to the same spelling
     * the dependency model uses for `TypeRef`s.
     */
   def normalizeShown(shown: String): String = normalize(shown)
 
-  def normalizeModuleClass(fullName: String): String = normalize(fullName)
-
-  /** Opaque type symbols owned by a module have names like `Ids$.UserId`; tasty-style is `Ids.UserId`. */
-  def normalizeOpaqueName(fullName: String): String = normalize(fullName)
-
 private object TypeBuilder:
   def build(using q: Quotes)(cd: q.reflect.ClassDef, sourceFile: Option[String] = None): ScalaType =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     val sym = cd.symbol
-    val ref = TypeRef(Names.normalizeModuleClass(sym.fullName))
+    val ref = Target.ofSymbol(sym).ref
     val deps = mutable.ListBuffer[Dependency]()
+    val companionDeps = mutable.ListBuffer[Dependency]()
 
     // positions are taken from the tasty file being inspected: symbols unpickled from another
     // file while this one is inspected would otherwise carry the wrong source file
@@ -43,27 +40,77 @@ private object TypeBuilder:
 
     // inheritance edges from the parents clause
     cd.parents.foreach { p =>
-      parentClassRef(p).foreach(t => deps += Dependency(ref, None, t, DepKind.Inheritance, treePos(p)))
+      parentClassRef(p).foreach(t => deps += typeEdge(ref, t, DepKind.Inheritance, treePos(p)))
     }
     // annotation edges on the class itself
-    sym.annotations.foreach { a =>
-      classRefOfType(a.tpe).foreach(t => deps += Dependency(ref, None, t, DepKind.Annotation, treePos(a)))
-    }
+    deps ++= annotationEdges(sym, ref)
     val classAnnotations = sym.annotations.flatMap(annotationRef)
 
     // walk the body to find member-level dependencies
-    BodyWalker.walk(cd, ref, deps, sourceFile)
+    BodyWalker.walk(cd, ref, deps, companionDeps, sourceFile)
 
     ScalaType(
       ref = ref,
       packageName = packageOf(sym),
       flags = classFlags(sym),
       annotations = classAnnotations.distinctBy(_.ref),
-      parents = cd.parents.flatMap(parentClassRef).distinct,
+      parents = cd.parents.flatMap(parentClassRef).map(_.ref).distinct,
       members = collectMembers(sym, ref),
-      dependencies = deps.distinctBy(d => (d.origin, d.originMember, d.target, d.kind, d.targetMember)).toList,
-      pos = symbolPos(sym)
+      dependencies = distinctEdges(deps.toList),
+      pos = symbolPos(sym),
+      companionDependencies = distinctEdges(companionDeps.toList)
     )
+
+  /** Builds the entry of an opaque type: its flags, annotations, underlying type and the types its definition mentions.
+    * Everything it can do lives in its companion, which is merged in by the collector.
+    */
+  def buildOpaque(using q: Quotes)(td: q.reflect.TypeDef, sourceFile: Option[String]): ScalaType =
+    import q.reflect.*
+    val sym = td.symbol
+    val ref = Target.ofSymbol(sym).ref
+    val deps = mutable.ListBuffer[Dependency]()
+    given Option[String] = sourceFile
+
+    // `opaque type Box[A] = List[A]` is a type lambda - the underlying type is its result
+    def result(tp: TypeRepr): TypeRepr = tp match
+      case TypeLambda(_, _, res) => result(res)
+      case other                 => other
+    val underlying = result(sym.typeRef.translucentSuperType)
+
+    deps ++= annotationEdges(sym, ref)
+    // the definition's tree covers bounds and type arguments; with declared bounds (`<: B = C`) it does not
+    // expose the alias, so the underlying type is recorded separately as well
+    BodyWalker.walk(td, ref, deps, mutable.ListBuffer(), sourceFile)
+    BodyWalker.typeEdges(underlying, ref, treePos(td)).foreach(deps += _)
+
+    ScalaType(
+      ref = ref,
+      packageName = packageOf(sym),
+      flags = visibilityFlags(sym) + TypeFlag.Opaque,
+      annotations = sym.annotations.flatMap(annotationRef).distinctBy(_.ref),
+      parents = Nil,
+      members = Nil,
+      dependencies = distinctEdges(deps.toList),
+      pos = symbolPos(sym),
+      underlying = Target.ofType(underlying).map(_.ref)
+    )
+  end buildOpaque
+
+  /** Edges that differ only in their position are one edge; the first position is kept. */
+  def distinctEdges(deps: List[Dependency]): List[Dependency] = deps.distinctBy(_.copy(pos = None))
+
+  private def typeEdge(ref: TypeRef, target: Target, kind: DepKind, pos: Option[SourcePos]): Dependency =
+    Dependency(ref, None, target.ref, kind, pos, toCompanion = target.module)
+
+  private def annotationEdges(using
+      q: Quotes
+  )(sym: q.reflect.Symbol, ref: TypeRef)(using
+      sourceFile: Option[String]
+  ): List[Dependency] =
+    for
+      a <- sym.annotations
+      t <- Target.ofType(a.tpe) if !t.isCompilerInternal
+    yield typeEdge(ref, t, DepKind.Annotation, treePos(a))
 
   private def packageOf(using q: Quotes)(sym: q.reflect.Symbol): String =
     import q.reflect.*
@@ -85,30 +132,15 @@ private object TypeBuilder:
       SourcePos(sourceFile.getOrElse(p.sourceFile.path), p.startLine + 1)
     }.toOption
 
-  private def parentClassRef(using q: Quotes)(tree: q.reflect.Tree): Option[TypeRef] =
+  private def parentClassRef(using q: Quotes)(tree: q.reflect.Tree): Option[Target] =
     import q.reflect.*
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     tree match
-      case tt: TypeTree        => classRefOfType(tt.tpe)
+      case tt: TypeTree        => Target.ofType(tt.tpe)
       case Apply(fun, _)       => parentClassRef(fun)
-      case Select(New(tpt), _) => classRefOfType(tpt.tpe)
-      case sel: Select         => classRefOfType(sel.tpe)
+      case Select(New(tpt), _) => Target.ofType(tpt.tpe)
+      case sel: Select         => Target.ofType(sel.tpe)
       case _                   => None
-
-  private def classRefOfType(using q: Quotes)(tp: q.reflect.TypeRepr): Option[TypeRef] =
-    import q.reflect.*
-    import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
-    // opaque types must be checked BEFORE dealias: dealias ignores the opaque scope and would
-    // erase the alias to its underlying type
-    val ts0 = tp.typeSymbol
-    if ts0.exists && ts0.flags.is(Flags.Opaque) then Some(TypeRef(Names.normalizeOpaqueName(ts0.fullName)))
-    else
-      val t = tp.dealias
-      t.classSymbol.filter(_.exists) match
-        case Some(s) => Some(TypeRef(Names.normalizeModuleClass(s.fullName)))
-        case None    =>
-          val ts = t.typeSymbol
-          if ts.exists && ts.isClassDef then Some(TypeRef(Names.normalizeModuleClass(ts.fullName))) else None
 
   private def classFlags(using q: Quotes)(sym: q.reflect.Symbol): Set[TypeFlag] =
     import q.reflect.*
@@ -123,6 +155,12 @@ private object TypeBuilder:
     if f.is(Flags.Enum) then b += TypeFlag.Enum
     if f.is(Flags.Module) then b += TypeFlag.Object
     if f.is(Flags.Given) then b += TypeFlag.Given
+    b.result() ++ visibilityFlags(sym)
+
+  private def visibilityFlags(using q: Quotes)(sym: q.reflect.Symbol): Set[TypeFlag] =
+    import q.reflect.*
+    val f = sym.flags
+    val b = Set.newBuilder[TypeFlag]
     // qualified private/protected (`private[db]`) is recorded via privateWithin, not the Private flag
     if f.is(Flags.Private) || sym.privateWithin.nonEmpty then b += TypeFlag.Private
     if f.is(Flags.Protected) then b += TypeFlag.Protected
@@ -207,7 +245,7 @@ private object TypeBuilder:
     val tpe = tree match
       case t: Term => t.tpe
       case _       => return None
-    classRefOfType(tpe).map { ref =>
+    Target.ofType(tpe).filterNot(_.isCompilerInternal).map(_.ref).map { ref =>
       val args = tree match
         case Apply(_, args) =>
           args.map(argText).filterNot((_, text) => text.contains("$lessinit$greater$default$"))
@@ -224,10 +262,30 @@ private object TypeBuilder:
   private def constText(using q: Quotes)(tree: q.reflect.Tree): String =
     import q.reflect.*
     tree match
-      case Literal(c)      => String.valueOf(c.value)
+      case Literal(c)      => constantText(c)
       case Typed(arg, _)   => constText(arg)
       case Select(qual, _) => s"${constText(qual)}.${tree.symbol.name}"
       case _               => tree.show
+
+  private def constantText(using q: Quotes)(c: q.reflect.Constant): String =
+    import q.reflect.*
+    c match
+      case ClassOfConstant(tpe) => s"classOf[${Names.normalizeShown(tpe.show)}]"
+      case _                    => String.valueOf(c.value)
+
+  /** The text of an argument whose value is known at compile time (a literal, or a reference to a constant such as
+    * `final val Code = "x"`), None for a computed one.
+    */
+  def constantArgument(using q: Quotes)(arg: q.reflect.Term): Option[String] =
+    import q.reflect.*
+    arg match
+      case Literal(c)         => Some(constantText(c))
+      case Typed(inner, _)    => constantArgument(inner)
+      case Inlined(_, _, res) => constantArgument(res)
+      case _                  =>
+        arg.tpe.widenTermRefByName.dealias match
+          case ConstantType(c) => Some(constantText(c))
+          case _               => None
 
   /** The `@throws` annotation lives at `scala.throws` in Scala 3 (older alias: `scala.annotation.throws`). */
   private def isThrowsAnnotation(using q: Quotes)(tycon: q.reflect.TypeRepr): Boolean =
@@ -242,6 +300,6 @@ private object TypeBuilder:
     import arch4s.core.TypeRef // shadow reflect.TypeRef: the model reference type
     tp.dealias match
       case AppliedType(tycon, args) if isThrowsAnnotation(tycon) =>
-        args.flatMap(classRefOfType)
+        args.flatMap(Target.ofType(_)).map(_.ref)
       case _ => Nil
 end TypeBuilder

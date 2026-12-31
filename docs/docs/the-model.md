@@ -6,7 +6,7 @@ public and the rule engine works on any `ScalaTypes` you construct.
 
 ```
 ScalaTypes                     the whole model: a list of ScalaType + package-level helpers
-└── ScalaType                  one class/trait/object: ref, package, flags, annotations, parents, members, dependencies
+└── ScalaType                  one class/trait/object/opaque type: ref, package, flags, annotations, parents, members, dependencies
     ├── TypeRef                a lightweight reference by fully qualified name
     ├── AnnotationRef          an annotation with its constant arguments: ref + List[(Option[String], String)]
     ├── Member                 a method / extension / constructor / val / var with kind, flags, signature
@@ -60,8 +60,8 @@ println(s"depKind=${controller.dependencies.head.kind} originMember=${controller
 
 ## Flags and kinds
 
-- `TypeFlag`: `Trait, Abstract, Final, Case, Sealed, Enum, Object, Given, Private, Protected` — with helpers on
-  `ScalaType` (`isTrait`, `isFinal`, `isPrivate`, ...). `Private` also covers qualified-private
+- `TypeFlag`: `Trait, Abstract, Final, Case, Sealed, Enum, Object, Given, Private, Protected, Opaque` — with helpers
+  on `ScalaType` (`isTrait`, `isFinal`, `isPrivate`, ...). `Private` also covers qualified-private
   (`private[db]`) types, which the importer detects from `privateWithin`.
 - `MemberKind`: `Constructor, Method, Extension, Val, Var, TypeMember` — extension methods are first-class
   members (`MemberKind.Extension`), as are `inline def`s (`MemberFlag.Inline`), givens, parameters and return
@@ -72,6 +72,17 @@ println(s"depKind=${controller.dependencies.head.kind} originMember=${controller
   a verb phrase (`describe`) used in violation messages.
 - `Dependency.targetMember` names the called method / accessed field on a `Call`/`FieldAccess` edge (e.g.
   `send` in `mailer.send(...)`) — the basis for `access(method"Owner.member")` rules.
+- `Dependency.arguments` lists the arguments of a call as `(name, text)` pairs: `error("not-found", 404)` gives
+  `List(None -> Some("not-found"), None -> Some("404"))`. A text of `None` means that the argument is computed, not a
+  constant. Names are present for named arguments; `using` arguments and omitted default arguments are left out.
+- `Dependency.enclosing` lists the calls whose lambda or by-name argument contains the dependency, innermost first:
+  in `transactor.inTransaction { mailer.send(to) }` the edge to `Mailer.send` has
+  `List(EnclosingCall(TypeRef("app.db.Transactor"), "inTransaction"))` — the basis for `inside(method"...")` rules.
+- `ScalaType.underlying` is the type an opaque type is defined as, with type arguments erased: `java.util.UUID` for
+  `opaque type UserId = UUID`.
+- A companion object shares the entry of its class. `Dependency.fromCompanion`/`toCompanion` tell which of the two an
+  edge starts from or leads to, and edges between a type and its own companion are in
+  `ScalaType.companionDependencies`, not in `dependencies`.
 - `AnnotationRef(ref, arguments)` keeps an annotation's constant arguments: `@deprecated("use b", "1.2")` is
   `AnnotationRef(TypeRef("scala.deprecated"), List(None -> "use b", None -> "1.2"))`.
 - Every `Dependency` and `Member` can carry a `SourcePos(file, line)` — that's what makes violation reports

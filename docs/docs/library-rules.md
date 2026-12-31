@@ -110,7 +110,9 @@ println(s"typeCycles=${Slices.noTypeCycles().checkEither(cyclic).swap.toOption.m
 ```
 
 `Slices.noPackageCycles(pattern)` reports one concrete cycle per cyclic group (e.g. `a -> b -> a`);
-`Slices.noTypeCycles(packagePattern)` does the same at type level.
+`Slices.noTypeCycles(packagePattern)` does the same at type level. A type and its companion object count separately
+there: a trait whose companion builds one of its implementations is not a cycle, while a real cycle through a companion
+is reported with `(companion)` after its name.
 
 With one package per feature, a cycle between two features often runs through *different sub-packages* and is
 invisible to the per-package rule. `Slices.noCycles("app.(*)..")` groups sub-packages into feature slices

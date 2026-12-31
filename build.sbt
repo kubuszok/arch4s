@@ -99,7 +99,7 @@ lazy val importer = (projectMatrix in file("importer"))
     Test / fork := true,
     Test / javaOptions += s"-Darch4s.testClasses=${(Test / classDirectory).value}"
   )
-  .dependsOn(core, lang % "test->compile")
+  .dependsOn(core, lang % "test->compile", library % "test->compile")
 
 lazy val library = (projectMatrix in file("library"))
   .someVariations(scalas, platforms)(jvmOnlySources)

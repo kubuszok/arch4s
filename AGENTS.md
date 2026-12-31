@@ -70,10 +70,16 @@ example/    arch4s-example    demo app (web/service/infra/domain/legacy packages
   `Foo.class`. Primitives and arrays map to `scala.Int`/`scala.Array`;
   opaque types keep their own name in the theType[T] macro (ClassTag would
   erase them) and are recorded as their own deps by the importer.
+  `inside(method"...")` scopes directives to dependencies in a lambda/by-name argument
+  of that call (`Dependency.enclosing`).
   `check` throws; `checkEither` returns Either[NonEmptyViolations, Unit].
   Rules can be named (`rule.named("...")`) and aggregated into an
   `ArchRuleSet(name, rules...)`: `checkAll`/`checkAllEither` verify all rules
   in one pass over the model and report which (named) rules failed.
+- The importer merges a companion object into the entry of its class or opaque type.
+  `Dependency.fromCompanion`/`toCompanion` keep the two sides apart, and edges between
+  them go to `ScalaType.companionDependencies` - never into `dependencies`, where they
+  would read as self-dependencies.
 - `@publicApi`/`@internal` (arch4s.core annotations, captured by the importer)
   are checked by library.PublicApi rules (noPublicApiDependsOnInternal,
   internalOnlyAccessedBy).

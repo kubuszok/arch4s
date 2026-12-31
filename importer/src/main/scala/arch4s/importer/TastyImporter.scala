@@ -73,7 +73,27 @@ end TastyImporter
 private class Collector extends Inspector:
   private val types = scala.collection.mutable.LinkedHashMap[String, arch4s.core.ScalaType]()
 
-  def result(): List[arch4s.core.ScalaType] = types.values.toList
+  /** Names of the entries made of a type and its companion object. */
+  private val withCompanion = scala.collection.mutable.Set[String]()
+
+  def result(): List[arch4s.core.ScalaType] =
+    // until everything is imported `toCompanion` says that the target is an object; only now it is known
+    // which objects are companions
+    types.values.toList.map { t =>
+      if !t.dependencies.exists(d => d.toCompanion && !withCompanion(d.target.fullName)) then t
+      else
+        t.copy(dependencies =
+          TypeBuilder.distinctEdges(
+            t.dependencies.map(d => d.copy(toCompanion = d.toCompanion && withCompanion(d.target.fullName)))
+          )
+        )
+    }
+
+  private def register(t: arch4s.core.ScalaType): Unit =
+    // a class and its companion object share the normalized name `X`, and all
+    // anonymous/local classes of one owner share `Owner._.anon`/`Owner._.Local` -
+    // merge them into one entry keeping every member, parent and dependency
+    types(t.ref.fullName) = types.get(t.ref.fullName).fold(t)(merge(_, t))
 
   def inspect(using q: Quotes)(tastys: List[Tasty[q.type]]): Unit =
     import q.reflect.*
@@ -88,14 +108,9 @@ private class Collector extends Inspector:
             case cd: ClassDef =>
               // the compiler's synthetic per-file package object `<file>$package` is not a type
               // of the source - skip it (its nested classes are re-homed by Names.normalize)
-              if !isSyntheticPackageObject(cd.symbol) then
-                val cls = TypeBuilder.build(cd, sourceFile)
-                // a class and its companion object share the normalized name `X`, and all
-                // anonymous/local classes of one owner share `Owner._.anon`/`Owner._.Local` -
-                // merge them into one entry keeping every member, parent and dependency
-                types.get(cls.ref.fullName) match
-                  case None       => types(cls.ref.fullName) = cls
-                  case Some(prev) => types(cls.ref.fullName) = merge(prev, cls)
+              if !isSyntheticPackageObject(cd.symbol) then register(TypeBuilder.build(cd, sourceFile))
+            case td: TypeDef if td.symbol.flags.is(Flags.Opaque) =>
+              register(TypeBuilder.buildOpaque(td, sourceFile))
             case _ =>
           traverseTreeChildren(tree)(owner)
       finder.traverseTree(tasty.ast)(Symbol.noSymbol)
@@ -105,21 +120,41 @@ private class Collector extends Inspector:
     sym.flags.is(Flags.Synthetic) && sym.name.contains("$package")
 
   private def merge(a: arch4s.core.ScalaType, b: arch4s.core.ScalaType): arch4s.core.ScalaType =
-    import arch4s.core.{ScalaType, TypeFlag}
-    // a class with a companion is not itself an object - keep the class flags when there is one
-    val flags =
-      if a.flags(TypeFlag.Object) != b.flags(TypeFlag.Object) then
-        (if a.flags(TypeFlag.Object) then b.flags else a.flags
-      )
-      else a.flags ++ b.flags
-    ScalaType(
+    if a.isObject && !b.isObject then mergeCompanion(b, a)
+    else if b.isObject && !a.isObject then mergeCompanion(a, b)
+    else combine(a, b, a.flags ++ b.flags)
+
+  /** A class (or opaque type) with a companion is not itself an object: it keeps its own flags, and the companion's
+    * constructor is not a way to construct it.
+    */
+  private def mergeCompanion(cls: arch4s.core.ScalaType, companion: arch4s.core.ScalaType): arch4s.core.ScalaType =
+    withCompanion += cls.ref.fullName
+    combine(
+      cls,
+      companion.copy(
+        members = companion.members.filterNot(_.kind == arch4s.core.MemberKind.Constructor),
+        dependencies =
+          companion.dependencies.filterNot(_.originMember.contains("<init>")).map(_.copy(fromCompanion = true)),
+        companionDependencies = companion.companionDependencies.map(_.copy(fromCompanion = true))
+      ),
+      cls.flags
+    )
+
+  private def combine(
+      a: arch4s.core.ScalaType,
+      b: arch4s.core.ScalaType,
+      flags: Set[arch4s.core.TypeFlag]
+  ): arch4s.core.ScalaType =
+    arch4s.core.ScalaType(
       ref = a.ref,
       packageName = a.packageName,
       flags = flags,
       annotations = (a.annotations ++ b.annotations).distinct,
       parents = (a.parents ++ b.parents).distinct,
       members = (a.members ++ b.members).distinctBy(m => (m.name, m.signature)),
-      dependencies = (a.dependencies ++ b.dependencies).distinctBy(d => (d.origin, d.originMember, d.target, d.kind)),
-      pos = a.pos.orElse(b.pos)
+      dependencies = TypeBuilder.distinctEdges(a.dependencies ++ b.dependencies),
+      pos = a.pos.orElse(b.pos),
+      underlying = a.underlying.orElse(b.underlying),
+      companionDependencies = TypeBuilder.distinctEdges(a.companionDependencies ++ b.companionDependencies)
     )
 end Collector

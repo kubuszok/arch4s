@@ -6,19 +6,25 @@ import arch4s.core.{MemberKind, MethodName, Package, PackagePattern, ScalaType, 
 
 /** One access directive inside a segment: dependencies to `target` are allowed (`permissions`) or forbidden
   * (`prohibitions`). `originKinds` restricts the directive to dependencies originating from members of those kinds
-  * (empty = all members, i.e. class-level); this is what `methods:`/`fields:`/... blocks in the DSL set.
+  * (empty = all members, i.e. class-level); this is what `methods:`/`fields:`/... blocks in the DSL set. `enclosedBy`
+  * restricts it to dependencies inside a lambda or by-name argument of all the given calls (the DSL's `inside`).
   */
 final case class Directive(
     target: TypeSelector,
     originKinds: Set[MemberKind] = Set.empty,
     memberName: Option[MethodName] = None,
-    targetMember: Option[MethodName] = None
+    targetMember: Option[MethodName] = None,
+    enclosedBy: List[MethodName] = Nil
 ):
   def description: String =
     val kinds = if originKinds.isEmpty then "" else originKinds.map(_.toString.toLowerCase).mkString("/", "/", " ")
     val member = memberName.fold("")(m => s"member '${m.value}' ")
     val tmember = targetMember.fold("")(m => s"${m.value} of ")
-    s"$member$kinds$tmember${target.description}"
+    s"$member$kinds$tmember${target.description}$enclosingDescription"
+
+  /** ` inside 'app.db.Transactor.inTransaction'`, or empty when the directive is not restricted to a call. */
+  private[lang] def enclosingDescription: String =
+    enclosedBy.map(m => s" inside '${m.value}'").mkString
 end Directive
 
 /** One segment of a rule: applies to types matching `typeName` and/or `pattern`.

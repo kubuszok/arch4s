@@ -7,6 +7,38 @@ private[library] object CycleFinder:
   def findCycles(graph: Map[String, Set[String]]): List[List[String]] =
     sccs(graph).filter(isCyclic(graph)).map(scc => extractCycle(scc, graph))
 
+  /** As [[findCycles]], but nodes with the same `groupOf` belong together: only cycles through at least two groups are
+    * reported.
+    */
+  def findCycles(graph: Map[String, Set[String]], groupOf: String => String): List[List[String]] =
+    def spansGroups(nodes: Iterable[String]): Boolean = nodes.map(groupOf).toSet.size > 1
+    sccs(graph).filter(spansGroups).map { scc =>
+      val cycle = extractCycle(scc, graph)
+      if spansGroups(cycle) then cycle else cycleAcrossGroups(scc, graph, groupOf)
+    }
+
+  /** A cycle through an edge that connects two groups; a strongly connected component spanning groups always has one.
+    */
+  private def cycleAcrossGroups(
+      scc: Set[String],
+      graph: Map[String, Set[String]],
+      groupOf: String => String
+  ): List[String] =
+    def next(n: String): List[String] = graph.getOrElse(n, Set.empty).toList.filter(scc.contains).sorted
+    val (from, to) = scc.toList.sorted.iterator
+      .flatMap(a => next(a).iterator.filter(b => groupOf(a) != groupOf(b)).map(a -> _))
+      .next()
+    // breadth-first search for the way back, `to` -> ... -> `from`
+    val previous = mutable.Map[String, String]()
+    val queue = mutable.Queue(to)
+    while !previous.contains(from) do
+      val n = queue.dequeue()
+      next(n).filter(m => m != to && !previous.contains(m)).foreach { m =>
+        previous(m) = n
+        queue.enqueue(m)
+      }
+    from :: Iterator.iterate(from)(previous).takeWhile(_ != to).toList.appended(to).reverse
+
   private def isCyclic(graph: Map[String, Set[String]])(scc: Set[String]): Boolean =
     scc.size > 1 || scc.exists(n => graph.getOrElse(n, Set.empty).contains(n))
 

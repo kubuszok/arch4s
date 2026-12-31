@@ -278,4 +278,76 @@ class DslTest extends munit.FunSuite:
         not(access(method"send"))
     assertEquals(noSendAnywhere.evaluate(model).violations.size, 1)
   }
+
+  private val transactor = TypeRef("app.db.Transactor")
+  private val inTx = EnclosingCall(transactor, "inTransaction")
+  private val mailerType = TypeRef("app.mail.Mailer")
+
+  private def signupModel(edges: (String, List[EnclosingCall])*): ScalaTypes =
+    val ref = TypeRef("app.services.Signup")
+    ScalaTypes(
+      List(
+        cls(
+          "app.services",
+          "Signup",
+          edges.map((member, enclosing) =>
+            Dependency(ref, Some(member), mailerType, DepKind.Call, None, Some("send"), enclosing)
+          )*
+        ),
+        cls("app.mail", "Mailer"),
+        cls("app.db", "Transactor")
+      )
+    )
+
+  test("inside(method) restricts directives to dependencies inside that call, at any depth") {
+    val foreach = EnclosingCall(TypeRef("scala.collection.immutable.List"), "foreach")
+    val model =
+      signupModel("in" -> List(inTx), "nested" -> List(foreach, inTx), "after" -> Nil, "loop" -> List(foreach))
+    val rule = types.should:
+      in(pkg"app.services.."):
+        inside(method"app.db.Transactor.inTransaction"):
+          not(access(method"app.mail.Mailer.send"))
+    val violations = rule.evaluate(model).violations
+    assertEquals(violations.flatMap(_.originMember), List("in", "nested"))
+    assert(
+      violations.head.description.contains("inside 'app.db.Transactor.inTransaction'"),
+      violations.head.description
+    )
+    assert(rule.description.contains("inside 'app.db.Transactor.inTransaction'"), rule.description)
+  }
+
+  test("inside matches simple names on any owner, dotted names on that owner only; nested blocks must all match") {
+    val model = signupModel("in" -> List(inTx), "after" -> Nil)
+    def violationsOf(rule: ArchRule) = rule.evaluate(model).violations.flatMap(_.originMember)
+    val simple = types.should:
+      in(pkg"app.services.."):
+        inside(method"inTransaction"):
+          not(access(types in pkg"app.mail.."))
+    assertEquals(violationsOf(simple), List("in"))
+    val otherOwner = types.should:
+      in(pkg"app.services.."):
+        inside(method"app.db.Other.inTransaction"):
+          not(access(types in pkg"app.mail.."))
+    assertEquals(violationsOf(otherOwner), Nil)
+    val both = types.should:
+      in(pkg"app.services.."):
+        inside(method"inTransaction"):
+          inside(method"foreach"):
+            not(access(types in pkg"app.mail.."))
+    assertEquals(violationsOf(both), Nil)
+  }
+
+  test("access permitted only inside a call is a violation elsewhere") {
+    val model = signupModel("in" -> List(inTx), "after" -> Nil)
+    val rule = types.should:
+      in(pkg"app.services.."):
+        inside(method"app.db.Transactor.inTransaction"):
+          access(types in pkg"app.mail..")
+    assertEquals(rule.evaluate(model).violations.flatMap(_.originMember), List("after"))
+    val only = types.should:
+      in(pkg"app.services.."):
+        inside(method"app.db.Transactor.inTransaction"):
+          onlyAccess(types in pkg"app.mail..")
+    assertEquals(only.evaluate(model).violations.flatMap(_.originMember), List("after"))
+  }
 end DslTest

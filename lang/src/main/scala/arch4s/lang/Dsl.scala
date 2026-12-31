@@ -152,19 +152,25 @@ object dsl:
     s.registerOnlyAccess(targets.toList)
 
   def access(target: TypeSelector)(using s: RuleScope): Unit =
-    s.registerAccess(Directive(target, s.currentOriginKinds, s.currentOriginMember))
+    s.registerAccess(
+      Directive(target, s.currentOriginKinds, s.currentOriginMember, enclosedBy = s.currentEnclosingCalls)
+    )
 
   /** Access restricted to one target member: `not(access(method"app.mail.Mailer.send"))` - the dotted form targets the
     * member of that type, a simple name targets that member of any accessed type (ArchUnit's
     * `callMethod(...)`/`accessField(...)`).
     */
   def access(m: MethodName)(using s: RuleScope): Unit =
-    val parts = m.value.split("\\.")
-    val (owner, member) =
-      if parts.length > 1 then (Some(TypeName(parts.dropRight(1).mkString("."))), MethodName(parts.last))
-      else (None, m)
-    val target = owner.fold(TypeSelector.all)(o => TypeSelector.all.in(o))
-    s.registerAccess(Directive(target, s.currentOriginKinds, s.currentOriginMember, targetMember = Some(member)))
+    val target = m.ownerName.fold(TypeSelector.all)(o => TypeSelector.all.in(TypeName(o)))
+    s.registerAccess(
+      Directive(
+        target,
+        s.currentOriginKinds,
+        s.currentOriginMember,
+        targetMember = Some(MethodName(m.simpleName)),
+        enclosedBy = s.currentEnclosingCalls
+      )
+    )
 
   def not(body: => Unit)(using s: RuleScope): Unit =
     s.negate(body)
@@ -198,6 +204,15 @@ object dsl:
   def method(m: MethodName)(body: RuleScope ?=> Unit)(using s: RuleScope): Unit =
     s.withOriginMember(m)(body)
 
+  /** Restricts access directives inside the block to dependencies that sit inside a call: in a lambda or a by-name
+    * argument passed to `m`, at any depth. `inside(method"app.db.Transactor.inTransaction"): not(access(...))` applies
+    * to the body of `transactor.inTransaction { ... }`, but not to the code before or after it. The dotted form names
+    * the member of that type (or a top-level method of that package), a simple name matches that member of any type.
+    * Nested `inside` blocks must all match.
+    */
+  def inside(m: MethodName)(body: RuleScope ?=> Unit)(using s: RuleScope): Unit =
+    s.withEnclosingCall(m)(body)
+
   /** The context available inside a `should` block (provided as the context function's given). Users normally do not
     * touch this directly; they use the DSL verbs above.
     */
@@ -205,7 +220,9 @@ object dsl:
     def typesRoot: TypesRoot
     def currentOriginKinds: Set[MemberKind]
     def currentOriginMember: Option[MethodName]
+    def currentEnclosingCalls: List[MethodName]
     def withOriginMember(m: MethodName)(body: RuleScope ?=> Unit): Unit
+    def withEnclosingCall(m: MethodName)(body: RuleScope ?=> Unit): Unit
     def inPackageSegment(pattern: Package)(body: RuleScope ?=> Unit): Unit
     def inTypeSegment(name: TypeName)(body: RuleScope ?=> Unit): Unit
     def inSelectorSegment(sel: TypeSelector)(body: RuleScope ?=> Unit): Unit
@@ -293,12 +310,14 @@ final private class Builder(
   private val stack = mutable.Stack[SegmentBuilder](root)
   private val originStack = mutable.Stack[Set[MemberKind]](Set.empty)
   private val memberStack = mutable.Stack[Option[MethodName]](None)
+  private val enclosingStack = mutable.Stack[MethodName]()
   private val segments = mutable.ListBuffer[SegmentBuilder]()
 
   val scope: RuleScope = new RuleScope:
     def typesRoot: TypesRoot = dsl.types
     def currentOriginKinds: Set[MemberKind] = originStack.top
     def currentOriginMember: Option[MethodName] = memberStack.top
+    def currentEnclosingCalls: List[MethodName] = enclosingStack.toList
 
     private def pushSegment(seg: SegmentBuilder)(body: RuleScope ?=> Unit): Unit =
       segments += seg
@@ -326,7 +345,9 @@ final private class Builder(
 
     def registerOnlyAccess(targets: List[TypeSelector]): Unit =
       val seg = stack.top
-      seg.permissions ++= targets.map(t => Directive(t, currentOriginKinds, currentOriginMember))
+      seg.permissions ++= targets.map(t =>
+        Directive(t, currentOriginKinds, currentOriginMember, enclosedBy = currentEnclosingCalls)
+      )
       seg.mayOnlyExternal = true
 
     def registerOnlyBeAccessedBy(targets: List[TypeSelector]): Unit =
@@ -348,6 +369,11 @@ final private class Builder(
       memberStack.push(Some(m))
       try body(using this)
       finally { val _ = memberStack.pop() }
+
+    def withEnclosingCall(m: MethodName)(body: RuleScope ?=> Unit): Unit =
+      enclosingStack.push(m)
+      try body(using this)
+      finally { val _ = enclosingStack.pop() }
 
   def toRule(): ArchRule =
     val all =

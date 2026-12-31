@@ -225,6 +225,11 @@ object MethodName:
     /** The last segment, e.g. `greet` for `com.example.Foo.greet` (matches `Dependency.originMember`). */
     def simpleName: String = m.split("\\.").last
 
+    /** Everything before the last segment, e.g. `com.example.Foo` for `com.example.Foo.greet`; empty for `greet`. */
+    def ownerName: Option[String] =
+      val idx = m.lastIndexOf('.')
+      if idx < 0 then None else Some(m.substring(0, idx))
+
   def fromString(raw: String): Either[ValidationErrors, MethodName] =
     NameValidation.validateMethodName(raw).map(_ => raw)
 

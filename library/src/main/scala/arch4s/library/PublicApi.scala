@@ -43,7 +43,8 @@ object PublicApi:
             else None
           }
         }
-        EvaluationResult(description, violations, model.types.size)
+        // edges that differ only in their arguments or enclosing call read the same
+        EvaluationResult(description, violations.distinctBy(_.key), model.types.size)
     )
 
   /** `@internal` types may only be accessed from types in `allowed` packages. */

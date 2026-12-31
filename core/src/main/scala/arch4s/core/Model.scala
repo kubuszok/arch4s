@@ -6,7 +6,7 @@ final case class SourcePos(file: String, line: Int):
 end SourcePos
 
 enum TypeFlag:
-  case Trait, Abstract, Final, Case, Sealed, Enum, Object, Given, Private, Protected
+  case Trait, Abstract, Final, Case, Sealed, Enum, Object, Given, Private, Protected, Opaque
 
 enum MemberKind:
   case Constructor, Method, Extension, Val, Var, TypeMember
@@ -50,9 +50,29 @@ final case class Member(
     pos: Option[SourcePos] = None
 )
 
-/** A directed dependency edge from a class (or one of its members) to a target class. `targetMember` names the called
-  * method or accessed field when the edge is a call/field access (simple name, e.g. `send`); empty for type references,
-  * inheritance and instantiation.
+/** A call that a dependency sits inside of: the dependency is in a lambda or a by-name argument passed to `member` of
+  * `owner`, e.g. `EnclosingCall(TypeRef("app.db.Transactor"), "inTransaction")` for everything in the body of
+  * `transactor.inTransaction { ... }`. For a top-level method the owner is its package.
+  */
+final case class EnclosingCall(owner: TypeRef, member: String):
+  def describe: String = s"${owner.fullName}.$member"
+end EnclosingCall
+
+/** A directed dependency edge from a class (or one of its members) to a target class.
+  *
+  * @param targetMember
+  *   the called method or accessed field when the edge is a call/field access (simple name, e.g. `send`); empty for
+  *   type references and inheritance
+  * @param enclosing
+  *   the calls whose lambda or by-name argument contains this dependency, innermost first
+  * @param arguments
+  *   arguments of the call as (name, literal text) pairs, positionally: `None` text means that the argument is
+  *   computed, not a constant. The name is only present when the position does not identify the parameter. `using`
+  *   arguments and omitted default arguments are not listed.
+  * @param fromCompanion
+  *   the edge comes from the companion object of `origin`, not from the class itself (both share one [[ScalaType]])
+  * @param toCompanion
+  *   the edge leads to the companion object of `target`, not to the class itself; only known when `target` was imported
   */
 final case class Dependency(
     origin: TypeRef,
@@ -60,5 +80,9 @@ final case class Dependency(
     target: TypeRef,
     kind: DepKind,
     pos: Option[SourcePos] = None,
-    targetMember: Option[String] = None
+    targetMember: Option[String] = None,
+    enclosing: List[EnclosingCall] = Nil,
+    arguments: List[(Option[String], Option[String])] = Nil,
+    fromCompanion: Boolean = false,
+    toCompanion: Boolean = false
 )

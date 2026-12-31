@@ -310,6 +310,56 @@ println(s"member=${onlyConfig.checkEither(model).swap.toOption.map(_.violations.
 
 `theType[Foo].config` (below) is the same member reference, spelled from a real type instead of a string.
 
+## Inside a call: `inside`
+
+`inside(method"...")` restricts directives to dependencies that sit in a lambda or a by-name argument of that call, at
+any depth. The same call before or after it is not affected:
+
+```scala
+//> using scala 3.9.0
+//> using dep com.kubuszok::arch4s-lang:{{ arch4s_version() }}
+
+import arch4s.core.*
+import arch4s.lang.*
+
+val signup = TypeRef("app.services.Signup")
+val mailer = TypeRef("app.mail.Mailer")
+val inTransaction = EnclosingCall(TypeRef("app.db.Transactor"), "inTransaction")
+
+def send(origin: String, enclosing: EnclosingCall*): Dependency =
+  Dependency(signup, Some(origin), mailer, DepKind.Call, targetMember = Some("send"), enclosing = enclosing.toList)
+
+// what the importer records for:
+//   def sendsInside = transactor.inTransaction { mailer.send(email) }
+//   def sendsAfter  = { transactor.inTransaction(...); mailer.send(email) }
+val model = ScalaTypes(
+  List(
+    ScalaType(
+      signup, "app.services", Set.empty, Nil, Nil, Nil,
+      List(send("sendsInside", inTransaction), send("sendsAfter"))
+    )
+  )
+)
+
+val noMailInTransaction = types.should:
+  in(pkg"app.services.."):
+    inside(method"app.db.Transactor.inTransaction"):
+      not(access(method"app.mail.Mailer.send"))
+      not(access(method"app.db.Transactor.inTransaction")) // no nested transactions either
+
+noMailInTransaction.evaluate(model).violations.foreach(v => println(v.description))
+// expected output:
+// app.services.Signup.sendsInside call app.mail.Mailer.send inside 'app.db.Transactor.inTransaction', which is forbidden (types in package 'app.services..')
+```
+
+- The owner is the type that declares the method, as for `access(method"...")`; for a top-level method it is the
+  package (`method"app.db.inTransaction"`). A simple name (`method"inTransaction"`) matches any owner.
+- Nested `inside` blocks must all match.
+- A permission works the same way: `inside(method"..."): access(x)` permits `x` only inside the call, so with it the
+  segment may access nothing else unless other directives permit it.
+- Only code written in the argument itself is inside. A method called from there, or a lambda first stored in a `val`,
+  is not followed.
+
 ## Single-type rules: `theType`
 
 `theType[T]` is the Scala replacement for Java's `Foo.class` — a macro, so no `ClassTag` is needed for concrete

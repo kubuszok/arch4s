@@ -1,6 +1,6 @@
 package arch4s.library
 
-import arch4s.core.{Package, PackagePattern, ScalaTypes}
+import arch4s.core.{Package, PackagePattern, ScalaTypes, TypeRef}
 import arch4s.lang.{ArchRule, EvaluationResult, Violation}
 
 /** Slice-based rules, the equivalent of ArchUnit's `SlicesRuleDefinition`. */
@@ -84,6 +84,10 @@ object Slices:
 
   /** No cyclic dependencies between types (optionally restricted to types in packages matching `packagePattern`).
     * Violations report one concrete cycle per cyclic group.
+    *
+    * A type and its companion object are two nodes here, although the model merges them: a trait whose companion builds
+    * one of its implementations is not a cycle. A cycle has to involve at least two types, so a type and its companion
+    * using each other is fine.
     */
   def noTypeCycles(packagePattern: Option[Package] = None): ArchRule =
     val description = packagePattern match
@@ -97,20 +101,28 @@ object Slices:
           case None    => model.types
         val names = types.map(_.ref.fullName).toSet
         val edges = types
-          .flatMap(c => c.dependencies.map(d => (c.ref.fullName, d.target.fullName)))
+          .flatMap(c => c.dependencies.map(_.copy(origin = c.ref)))
           // ignore edges between a type and the types nested in it (and vice versa): they are
           // containment, not a dependency cycle
-          .filter { case (a, b) =>
+          .filter { d =>
+            val (a, b) = (d.origin.fullName, d.target.fullName)
             a != b && names.contains(b) && !b.startsWith(a + ".") && !a.startsWith(b + ".")
           }
+          .appendedAll(types.flatMap(_.companionDependencies))
+          .map(d => (node(d.origin, d.fromCompanion), node(d.target, d.toCompanion)))
           .distinct
         val graph: Map[String, Set[String]] =
           edges.groupBy(_._1).map((k, v) => k -> v.map(_._2).toSet)
-        val cycles = CycleFinder.findCycles(graph)
+        val cycles = CycleFinder.findCycles(graph, _.stripSuffix(companionSuffix))
         EvaluationResult(
           description,
           cycles.map(c => Violation(s"class dependency cycle: ${c.mkString(" -> ")}")),
           types.size
         )
     )
+
+  private val companionSuffix = " (companion)"
+
+  private def node(ref: TypeRef, companion: Boolean): String =
+    if companion then ref.fullName + companionSuffix else ref.fullName
 end Slices

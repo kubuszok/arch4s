@@ -1,6 +1,6 @@
 package arch4s.lang
 
-import arch4s.core.{Dependency, MemberKind, ScalaType, ScalaTypes}
+import arch4s.core.{Dependency, EnclosingCall, MemberKind, MethodName, ScalaType, ScalaTypes}
 
 /** Programmatic rule construction: builds an [[ArchRule]] from a list of [[SegmentSpec]]s. The fluent DSL in
   * `arch4s.lang.Dsl` is sugar over this.
@@ -41,12 +41,15 @@ object Rules:
           def matchesDirective(d: Directive): Boolean =
             targetView.exists(t => d.target.matchesType(t)) &&
               d.targetMember.forall(m => dep.targetMember.exists(_ == m.simpleName)) &&
-              originMatches(cls, dep, d)
+              originMatches(cls, dep, d) &&
+              d.enclosedBy.forall(m => dep.enclosing.exists(isCallTo(m, _)))
           val edge = (Some(cls.ref), dep.originMember, Some(dep.target), Some(dep.kind))
-          if seg.prohibitions.exists(matchesDirective) then
+          val prohibition = seg.prohibitions.find(matchesDirective)
+          if prohibition.isDefined then
+            val where = prohibition.fold("")(_.enclosingDescription)
             List(
               Violation(
-                s"$origin ${dep.kind.describe} $target, which is forbidden (${seg.description})",
+                s"$origin ${dep.kind.describe} $target$where, which is forbidden (${seg.description})",
                 dep.pos,
                 priority,
                 origin = edge._1,
@@ -95,6 +98,9 @@ object Rules:
       }
     }
     EvaluationResult(description, violations.distinctBy(_.key), considered)
+
+  private def isCallTo(m: MethodName, call: EnclosingCall): Boolean =
+    call.member == m.simpleName && m.ownerName.forall(_ == call.owner.fullName)
 
   private def originMatches(cls: ScalaType, dep: Dependency, d: Directive): Boolean =
     val kindOk =

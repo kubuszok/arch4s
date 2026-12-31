@@ -78,16 +78,19 @@ cover types coming from jars.
 
 ## What gets captured
 
-For every class/trait/object in the tasty files: flags (incl. `private[db]` as `Private`), annotations with their
+For every class/trait/object/opaque type in the tasty files: flags (incl. `private[db]` as `Private`), annotations with their
 constant arguments (`AnnotationRef`, e.g. `@publicApi`/`@internal` from `arch4s-core`), parents, members (methods,
 **extension methods**, constructors, vals/vars — with parameters, return types, givens, `inline` flag), and
 outgoing dependency edges attributed to the enclosing member with `DepKind` (`Inheritance`, `TypeReference`, `Call`,
 `FieldAccess`, `Instantiation`, `Annotation`, `InstanceOf`), the called/accessed member on call and field-access
-edges (`Dependency.targetMember`), and `file:line`. Opaque types keep their own name (`com.example.Ids.UserId`),
-they are not dealiased to the underlying class. A class and its companion object are merged into one entry, and
+edges (`Dependency.targetMember`) with its constant arguments (`Dependency.arguments`), the calls an edge sits inside
+of (`Dependency.enclosing`), and `file:line`. Opaque types keep their own name (`com.example.Ids.UserId`): references
+are not dealiased, and the type has its own entry with `TypeFlag.Opaque` and its `underlying` type. A class (or opaque
+type) and its companion object are merged into one entry, without the companion's constructor, and
 top-level definitions are named as written in the source (`app.domain.UserId`, not `app.domain.<file>$package.UserId`)
 — the synthetic per-file package object is not part of the model. Dependency targets are always types: packages,
 `<root>` and `<special-ops>` are never recorded as targets, and synthetic members (case-class `copy`/accessors,
-`writeReplace`, ...) do not add duplicate edges.
+`writeReplace`, ...) do not add duplicate edges. The compiler's own annotations (`scala.annotation.internal`) are left
+out, and varargs are recorded as `scala.collection.immutable.Seq`.
 
 The inspector must run with the same Scala 3 version that produced the tasty files (arch4s pins 3.9.0).

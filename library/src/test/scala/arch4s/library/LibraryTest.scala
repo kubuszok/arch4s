@@ -82,6 +82,54 @@ class LibraryTest extends munit.FunSuite:
     assert(!result.hasViolation, s"false cycle: ${result.violations}")
   }
 
+  private def edge(from: String, to: String, fromCompanion: Boolean = false, toCompanion: Boolean = false) =
+    Dependency(
+      TypeRef(from),
+      None,
+      TypeRef(to),
+      DepKind.Call,
+      fromCompanion = fromCompanion,
+      toCompanion = toCompanion
+    )
+
+  test("noTypeCycles does not take a companion's factory method for a cycle") {
+    val sender = cls("app", "Sender").copy(
+      dependencies = List(edge("app.Sender", "app.LoggingSender", fromCompanion = true)),
+      companionDependencies = List(edge("app.Sender", "app.Sender", fromCompanion = true))
+    )
+    val logging = cls("app", "LoggingSender", ("app.Sender", DepKind.Inheritance))
+    assertEquals(Slices.noTypeCycles().evaluate(ScalaTypes(List(sender, logging))).violations, Nil)
+  }
+
+  test("noTypeCycles reports a cycle through a companion") {
+    val registry =
+      cls("app", "Registry").copy(dependencies = List(edge("app.Registry", "app.Entry", fromCompanion = true)))
+    val entry = cls("app", "Entry").copy(dependencies = List(edge("app.Entry", "app.Registry", toCompanion = true)))
+    val violations = Slices.noTypeCycles().evaluate(ScalaTypes(List(registry, entry))).violations
+    assertEquals(violations.size, 1)
+    assert(violations.head.description.contains("app.Registry (companion)"), violations.head.description)
+  }
+
+  test("noTypeCycles ignores a type and its companion using each other, but sees a cycle that needs both") {
+    val links = List(edge("app.Job", "app.Job", toCompanion = true), edge("app.Job", "app.Job", fromCompanion = true))
+    val alone = cls("app", "Job").copy(companionDependencies = links)
+    assertEquals(Slices.noTypeCycles().evaluate(ScalaTypes(List(alone))).violations, Nil)
+    val job = alone.copy(dependencies = List(edge("app.Job", "app.Runner", fromCompanion = true)))
+    val runner = cls("app", "Runner", ("app.Job", DepKind.Instantiation))
+    val violations = Slices.noTypeCycles().evaluate(ScalaTypes(List(job, runner))).violations
+    assertEquals(violations.size, 1)
+    val nodes = violations.head.description.stripPrefix("class dependency cycle: ").split(" -> ").toList
+    assertEquals(nodes.toSet, Set("app.Job", "app.Job (companion)", "app.Runner"))
+    assertEquals(nodes.head, nodes.last)
+  }
+
+  test("cycles across groups are found even when the first cycle in the component stays within one group") {
+    // every start node: the pair a <-> a' is a cycle of its own, the one through b is not found first
+    val graph = Map("a" -> Set("a'", "b"), "a'" -> Set("a"), "b" -> Set("a"))
+    assertEquals(CycleFinder.findCycles(graph, _.stripSuffix("'")).map(_.toSet), List(Set("a", "b")))
+    assertEquals(CycleFinder.findCycles(Map("a" -> Set("a'"), "a'" -> Set("a")), _.stripSuffix("'")), Nil)
+  }
+
   test("noTypeCycles still reports real cycles") {
     val model = ScalaTypes(
       List(cls("com.app", "A", ("com.app.B", DepKind.Call)), cls("com.app", "B", ("com.app.A", DepKind.Call)))
