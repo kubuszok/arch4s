@@ -1,33 +1,34 @@
 package arch4s.lang
 
-import hearth.MacroCommons
-
-import scala.quoted.Quotes
+import hearth.{CrossMacroBundle, MacroCommons}
 
 /** Macro implementations behind the DSL interpolators (`pkg"..."`, `theType"..."`, `typeName"..."`, `method"..."`) and
   * `theType[T]`, all declared in `object dsl` (Dsl.scala). Written against Hearth's `MacroCommons` API; the literal
   * validation rules live in `arch4s.core.NameValidation` and are shared with the runtime smart constructors.
+  *
+  * `@CrossMacroBundle` generates the bundle class the `@CrossMacro` entry points of `object dsl` call.
   */
-private[arch4s] trait DslMacrosImpl { this: MacroCommons =>
+@CrossMacroBundle
+private[arch4s] trait DslMacros { this: MacroCommons =>
 
   // ---- literal interpolators ----
 
-  def pkgImpl(sc: Expr[StringContext]): Expr[arch4s.core.Package] = {
+  def pkgImpl(sc: Expr[StringContext], args: VarArgs[Any]): Expr[arch4s.core.Package] = {
     val lit = checked(sc, "pkg", arch4s.core.NameValidation.validatePackagePattern)
     Expr.quote(arch4s.core.Package.fromValidated(Expr.splice(Expr(lit))))
   }
 
-  def theClassLiteralImpl(sc: Expr[StringContext]): Expr[TypeRoot] = {
+  def theClassLiteralImpl(sc: Expr[StringContext], args: VarArgs[Any]): Expr[TypeRoot] = {
     val lit = checked(sc, "theType", arch4s.core.NameValidation.validateTypeName)
     Expr.quote(new TypeRoot(arch4s.core.TypeName.fromValidated(Expr.splice(Expr(lit)))))
   }
 
-  def typeNameImpl(sc: Expr[StringContext]): Expr[arch4s.core.TypeName] = {
+  def typeNameImpl(sc: Expr[StringContext], args: VarArgs[Any]): Expr[arch4s.core.TypeName] = {
     val lit = checked(sc, "typeName", arch4s.core.NameValidation.validateTypeName)
     Expr.quote(arch4s.core.TypeName.fromValidated(Expr.splice(Expr(lit))))
   }
 
-  def methodImpl(sc: Expr[StringContext]): Expr[arch4s.core.MethodName] = {
+  def methodImpl(sc: Expr[StringContext], args: VarArgs[Any]): Expr[arch4s.core.MethodName] = {
     val lit = checked(sc, "method", arch4s.core.NameValidation.validateMethodName)
     Expr.quote(arch4s.core.MethodName.fromValidated(Expr.splice(Expr(lit))))
   }
@@ -100,22 +101,3 @@ private[arch4s] trait DslMacrosImpl { this: MacroCommons =>
     }
   }
 }
-
-final private[arch4s] class DslMacros(q: Quotes) extends hearth.MacroCommonsScala3(using q), DslMacrosImpl
-
-private[arch4s] object DslMacros:
-  def pkgImpl(sc: scala.quoted.Expr[StringContext])(using q: Quotes): scala.quoted.Expr[arch4s.core.Package] =
-    new DslMacros(q).pkgImpl(sc)
-
-  def theClassLiteralImpl(sc: scala.quoted.Expr[StringContext])(using q: Quotes): scala.quoted.Expr[TypeRoot] =
-    new DslMacros(q).theClassLiteralImpl(sc)
-
-  def typeNameImpl(sc: scala.quoted.Expr[StringContext])(using q: Quotes): scala.quoted.Expr[arch4s.core.TypeName] =
-    new DslMacros(q).typeNameImpl(sc)
-
-  def methodImpl(sc: scala.quoted.Expr[StringContext])(using q: Quotes): scala.quoted.Expr[arch4s.core.MethodName] =
-    new DslMacros(q).methodImpl(sc)
-
-  def theClassImpl[T: scala.quoted.Type](using q: Quotes): scala.quoted.Expr[TypeRoot] =
-    new DslMacros(q).theClassImpl[T]
-end DslMacros

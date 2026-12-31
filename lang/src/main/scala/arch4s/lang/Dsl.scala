@@ -2,6 +2,8 @@ package arch4s.lang
 
 import arch4s.core.{ExactPackage, MemberKind, MethodName, Package, ScalaType, TypeFlag, TypeName}
 
+import hearth.{CrossMacro, CrossMacroBundle}
+
 import scala.annotation.targetName
 import scala.language.dynamics
 import scala.collection.mutable
@@ -44,7 +46,8 @@ object dsl:
     * (e.g. `theType[Foo[A]]` in a generic method), the name is resolved at runtime from a `ClassTag[T]` (add
     * `using ClassTag[T]` there). The literal spelling is `theType"com.x.Foo"`.
     */
-  inline def theType[T]: TypeRoot = ${ DslMacros.theClassImpl[T] }
+  @CrossMacro
+  def theType[T]: TypeRoot = CrossMacroBundle[DslMacros](_.theClassImpl[T])
 
   /** Entry point to set the rule priority: `priority(Priority.HIGH).types.should: ...`. */
   def priority(p: Priority): PriorityRoot = new PriorityRoot(p)
@@ -245,16 +248,20 @@ object dsl:
 
   extension (inline sc: StringContext)
     /** `pkg"com.myapp..web"` - a validated [[Package]] pattern; '..' is the wildcard. Compile error if malformed. */
-    inline def pkg(args: Any*): Package = ${ DslMacros.pkgImpl('sc) }
+    @CrossMacro
+    def pkg(args: Any*): Package = CrossMacroBundle[DslMacros](_.pkgImpl(sc, args))
 
     /** `theType"com.myapp.Foo"` - a validated [[TypeRoot]], same as `theType[Foo]`. Compile error if malformed. */
-    inline def theType(args: Any*): TypeRoot = ${ DslMacros.theClassLiteralImpl('sc) }
+    @CrossMacro
+    def theType(args: Any*): TypeRoot = CrossMacroBundle[DslMacros](_.theClassLiteralImpl(sc, args))
 
     /** `typeName"com.myapp.Foo"` - a validated [[TypeName]] (generic args allowed). Compile error if malformed. */
-    inline def typeName(args: Any*): TypeName = ${ DslMacros.typeNameImpl('sc) }
+    @CrossMacro
+    def typeName(args: Any*): TypeName = CrossMacroBundle[DslMacros](_.typeNameImpl(sc, args))
 
     /** `method"com.myapp.Foo.bar"` - a validated [[MethodName]]. Compile error if malformed. */
-    inline def method(args: Any*): MethodName = ${ DslMacros.methodImpl('sc) }
+    @CrossMacro
+    def method(args: Any*): MethodName = CrossMacroBundle[DslMacros](_.methodImpl(sc, args))
 
 end dsl
 

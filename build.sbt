@@ -5,7 +5,7 @@ import kubuszok.sbt.KubuszokPlugin.autoImport._
 // Versions (plain vals in build.sbt work on sbt 2, whose build dialect is Scala 3):
 val scala3 = "3.9.0"
 val munitVersion = "1.3.6"
-val hearthVersion = "0.4.7-112-ga1e62386-SNAPSHOT"
+val hearthVersion = "0.4.7-142-g32ce8056-SNAPSHOT"
 
 val scalas = List(scala3)
 // core/lang/library are pure Scala and build on all platforms. The tasty inspector needs
