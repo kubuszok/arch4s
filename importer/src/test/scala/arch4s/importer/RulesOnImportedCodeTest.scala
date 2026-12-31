@@ -3,7 +3,8 @@ package arch4s.importer
 import arch4s.lang.*
 import arch4s.library.Slices
 
-/** Rules evaluated on code imported from `.tasty`, where the outcome depends on details only the importer can supply. */
+/** Rules evaluated on code imported from `.tasty`, where the outcome depends on details only the importer can supply.
+  */
 class RulesOnImportedCodeTest extends munit.FunSuite:
   // build.sbt passes -Darch4s.testClasses=<Test/classDirectory> and forks the test JVM
   private val imported = TastyImporter.importSystemProperty("arch4s.testClasses")
